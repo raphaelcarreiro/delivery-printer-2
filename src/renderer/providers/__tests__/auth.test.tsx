@@ -7,10 +7,30 @@ import { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import AuthProvider, { SessionStatus, useAuth } from '../auth';
 import { AccountRestaurant } from 'renderer/types/accountRestaurant';
 import ProtectedRoute from 'renderer/routes/ProtectedRoute';
+import { apiErrorInterceptor } from 'renderer/services/apiErrorInterceptor';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
 vi.mock('renderer/services/api', () => ({ api: http }));
+// React 18 não acusa setState depois do unmount, então o cleanup da inscrição só se observa contando
+// as inscrições ativas.
+const subscriptions = vi.hoisted(() => ({ active: 0 }));
+vi.mock('renderer/services/apiErrorInterceptor', async importOriginal => {
+  const actual = await importOriginal<typeof import('renderer/services/apiErrorInterceptor')>();
+
+  return {
+    ...actual,
+    onStoreLinkRevoked: (listener: () => void) => {
+      subscriptions.active += 1;
+      const off = actual.onStoreLinkRevoked(listener);
+
+      return () => {
+        subscriptions.active -= 1;
+        off();
+      };
+    },
+  };
+});
 // The authenticated shell mounts the socket and printing hooks and the sidebar's printers badge;
 // none of them is under test here and they would reach for a server.
 vi.mock('renderer/hooks/useAdminSocketEvents', () => ({ useAdminSocketEvents: vi.fn() }));
@@ -50,6 +70,16 @@ function accountRestaurant(uuid: string, isActiveView: boolean): AccountRestaura
     is_active_view: isActiveView,
     is_root: false,
   };
+}
+
+// O caminho real: uma requisição qualquer toma o 401 e passa pelo interceptor. O cast existe porque o
+// ApiResponseError declarado no interceptor descreve `code`/`statusCode`, que este 401 não traz.
+async function revokedOnAnyRequest(): Promise<void> {
+  const err = httpError(401, REVOKED) as Parameters<typeof apiErrorInterceptor>[0];
+
+  await act(async () => {
+    await apiErrorInterceptor(err).catch(() => undefined);
+  });
 }
 
 function renderProvider() {
@@ -295,6 +325,83 @@ describe('AuthProvider session status', () => {
     expect(auth.current.sessionStatus).toBe('unauthenticated');
   });
 
+  it('goes to store-unlinked when a request takes the revoked-link 401 while authenticated', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await revokedOnAnyRequest();
+
+    expect(auth.current.sessionStatus).toBe('store-unlinked');
+  });
+
+  it('is idempotent: the notice arriving again neither re-renders nor changes the state', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+        return useAuth();
+      },
+      { wrapper: AuthProvider }
+    );
+    await waitFor(() => expect(result.current.sessionStatus).toBe('authenticated'));
+
+    await revokedOnAnyRequest();
+    expect(result.current.sessionStatus).toBe('store-unlinked');
+    const rendersAfterFirst = renders;
+
+    await revokedOnAnyRequest();
+    await revokedOnAnyRequest();
+
+    expect(result.current.sessionStatus).toBe('store-unlinked');
+    expect(renders).toBe(rendersAfterFirst);
+  });
+
+  it('does not bring a screen back to an operator who already signed out', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockResolvedValue({});
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+    await act(async () => {
+      await auth.current.logout();
+    });
+
+    await revokedOnAnyRequest();
+
+    expect(auth.current.sessionStatus).toBe('unauthenticated');
+  });
+
+  it('does not override loading, which resolves by its own whoami', async () => {
+    http.get.mockReturnValue(new Promise(() => undefined));
+    const auth = renderProvider();
+
+    await revokedOnAnyRequest();
+
+    expect(auth.current.sessionStatus).toBe('loading');
+  });
+
+  it('does not override unreachable', async () => {
+    http.get.mockRejectedValue(httpError(500));
+    const auth = renderProvider();
+    await settle(auth, 'unreachable');
+
+    await revokedOnAnyRequest();
+
+    expect(auth.current.sessionStatus).toBe('unreachable');
+  });
+
+  it('removes the subscription on unmount', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    subscriptions.active = 0;
+    const { unmount } = renderHook(() => useAuth(), { wrapper: AuthProvider });
+    expect(subscriptions.active).toBe(1);
+
+    unmount();
+
+    expect(subscriptions.active).toBe(0);
+  });
+
   it('asks /whoami exactly once on boot', async () => {
     http.get.mockResolvedValue({ data: sessionBody() });
 
@@ -389,5 +496,18 @@ describe('AuthProvider inside ProtectedRoute', () => {
 
     expect(await screen.findByText('conteúdo protegido')).toBeInTheDocument();
     expect(http.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('switches the mounted shell to the store-unlinked screen when any request takes the revoked-link 401', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+
+    renderApp();
+    expect(await screen.findByText('conteúdo protegido')).toBeInTheDocument();
+
+    await revokedOnAnyRequest();
+
+    expect(await screen.findByText('Esta conta não tem mais acesso a esta loja')).toBeInTheDocument();
+    expect(screen.queryByText('conteúdo protegido')).not.toBeInTheDocument();
+    expect(screen.queryByText('tela de login')).not.toBeInTheDocument();
   });
 });

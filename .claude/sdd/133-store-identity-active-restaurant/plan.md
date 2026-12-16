@@ -63,6 +63,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 | 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | executada |
 | 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | pendente |
 | 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | pendente |
+| 06 | O vínculo revogado acende a tela durante a sessão, não só ao reabrir o app | [#140](https://github.com/sgrande-delivery/delivery-printer/issues/140) | [140-revoked-link-midsession.md](./tasks/140-revoked-link-midsession.md) | 02 | executada |
 | 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | pendente |
 
 Status: `a especificar` → `pendente` → `executada` → `shipped`.
@@ -114,6 +115,16 @@ Logo: depois de sair e entrar, `restaurants` fica `[]` pela sessão inteira, e *
 O mesmo buraco tem um segundo efeito, menor e já endereçado pela mesma correção: o `logout()` limpa `restaurants`, mas o `login()` não. No caminho em que o `apiErrorInterceptor` empurra `/login` sem o provider sair de `authenticated`, logar com **outra** conta herdaria a lista da anterior.
 
 **Duas formas de sessão alimentando o mesmo estado é a causa raiz.** A correção da task 04 é fazer o login resolver pelo `whoami` como todo o resto, e não acrescentar um terceiro caminho.
+
+### Teste de cleanup que espera o aviso do React é rede vazia — medido na task 06
+
+**O React 18 não acusa mais `setState` em componente desmontado.** A task 06 prescrevia o teste "avisar depois do unmount não chama `setState`, sem o cleanup o React acusa", e o review **mediu as duas metades**: com o cleanup mutado, exatamente esse teste **passa** (React 18.3.1), e o substituto — contar inscrições ativas por mock parcial do módulo que expõe o `on*` — cai em 1 teste.
+
+**Para as tasks 03, 04 e 05, que todas trazem hook novo:** o que se observa é a **inscrição ativa**, não o protesto do React. Teste de cleanup que se apoia em `console.error` não prende nada.
+
+### A idempotência por updater que devolve o mesmo valor não é render zero
+
+`setSessionStatus(s => s === 'authenticated' ? 'store-unlinked' : s)` é a forma certa, mas o número exato, sondado no review: consumidor nenhum re-renderiza e **efeito nenhum roda de novo** — e o componente **dono do estado** ainda pode renderizar **uma** vez a mais antes de desistir (é a ressalva documentada do React). Comentário que prometer "sem render nem efeito" está errado.
 
 ### O vínculo revogado tranca até o `/logout` — medido na `delivery-api`
 

@@ -1,5 +1,6 @@
 import { AxiosError } from 'axios';
 import { describeError } from 'shared/describeError';
+import { RESTAURANT_LINK_REVOKED } from 'shared/restaurantLink';
 import { refreshTokenRequest } from './refreshTokenRequest';
 import { api } from './api';
 import { history } from './history';
@@ -16,6 +17,23 @@ type Queue = {
   onSuccess: () => Promise<void>;
 };
 
+type RevokedListener = () => void;
+
+const revokedListeners = new Set<RevokedListener>();
+
+/**
+ * Avisa quando qualquer requisição toma o 401 de vínculo revogado. Devolve a função que remove a
+ * inscrição: quem se registra tem de chamá-la no cleanup. O serviço não conhece o provider; é o
+ * provider que se registra aqui.
+ */
+export function onStoreLinkRevoked(listener: RevokedListener): () => void {
+  revokedListeners.add(listener);
+
+  return () => {
+    revokedListeners.delete(listener);
+  };
+}
+
 let isRefresing = false;
 let queue: Queue[] = [];
 
@@ -30,11 +48,14 @@ export async function apiErrorInterceptor(error: AxiosError<ApiResponseError>) {
     return Promise.reject(error);
   }
 
-  // Vínculo revogado: rejeita sem navegar. Quem mostra o estado é o ProtectedRoute, pelo sessionStatus
-  // que a conferência de sessão resolve — empurrar /login aqui faz o shell e o login se revezarem,
+  // Vínculo revogado: rejeita sem navegar e avisa quem se inscreveu. Quem mostra o estado é o
+  // ProtectedRoute, pelo sessionStatus — empurrar /login aqui faz o shell e o login se revezarem,
   // porque o POST /login é público e funciona (RN-04).
-  if (error.response?.data?.internal_code === 'restaurant_link_revoked') {
+  if (error.response?.data?.internal_code === RESTAURANT_LINK_REVOKED) {
     log.warn('restaurant link revoked', { error: describeError(error) });
+    // Cópia porque um listener que se inscrevesse durante o aviso entraria nesta mesma passada; sair
+    // da lista no meio da iteração o Set já trata sozinho.
+    [...revokedListeners].forEach(listener => listener());
     return Promise.reject(error);
   }
 

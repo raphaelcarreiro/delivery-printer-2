@@ -5,6 +5,8 @@ import { PrinterSetting, Restaurant } from 'renderer/types/restaurant';
 import { AccountRestaurant } from 'renderer/types/accountRestaurant';
 import { api } from 'renderer/services/api';
 import { log } from 'renderer/services/log';
+import { onStoreLinkRevoked } from 'renderer/services/apiErrorInterceptor';
+import { RESTAURANT_LINK_REVOKED } from 'shared/restaurantLink';
 
 export type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'unreachable' | 'store-unlinked';
 
@@ -34,7 +36,7 @@ function isLinkRevoked(err: unknown): boolean {
   return (
     err instanceof AxiosError &&
     err.response?.status === 401 &&
-    err.response.data?.internal_code === 'restaurant_link_revoked'
+    err.response.data?.internal_code === RESTAURANT_LINK_REVOKED
   );
 }
 
@@ -117,6 +119,18 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   useEffect(() => {
     requestSession();
   }, [requestSession]);
+
+  // 401 de vínculo revogado em qualquer requisição (socket e HTTP disparam em paralelo, então o aviso
+  // chega n vezes). Só `authenticated` vai a `store-unlinked`: em `loading` o próprio whoami em voo
+  // toma o mesmo 401 e resolve pelo failSession; em `unauthenticated` o operador acabou de sair e não
+  // se devolve tela a ele; `unreachable` e `store-unlinked` já têm o seu estado. O updater devolve o
+  // mesmo valor nos demais casos, e o React descarta a atualização: consumidor nenhum re-renderiza e
+  // efeito nenhum roda de novo.
+  useEffect(() => {
+    return onStoreLinkRevoked(() => {
+      setSessionStatus(current => (current === 'authenticated' ? 'store-unlinked' : current));
+    });
+  }, []);
 
   const retrySession = useCallback((): void => {
     setSessionStatus('loading');
