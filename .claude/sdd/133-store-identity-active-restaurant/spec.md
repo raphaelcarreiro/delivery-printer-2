@@ -32,7 +32,8 @@ O PDV passa a ter identidade de loja própria: a sessão é lida do `whoami`; qu
 - **RF-01** — A conferência de sessão passa a ser `GET /whoami`, nas duas chamadas que hoje usam `GET /users/me` (`providers/auth.tsx:76` e `:127`). Nenhuma chamada a `/users/me` sobra em `src/`.
 - **RF-02** — O `restaurant` da sessão continua saindo da mesma resposta, e o `printer_settings` continua chegando por ele — a tela de Configurações de impressão não muda de fonte.
 - **RF-03** — A resposta do `whoami` passa a alimentar também a **lista de lojas da conta** (`restaurants[]`), disponível no `useAuth()`.
-- **RF-04** — O `POST /login` continua marcando a sessão com a resposta dele, como hoje; o que muda é a conferência posterior.
+- **RF-04** — **O caminho do login também resolve a sessão pelo `whoami`.** Corrigida em 2026-12-16, na execução da task 01: a redação anterior dizia que o `POST /login` continuava marcando a sessão com a resposta dele "e o que muda é a conferência posterior" — e **não existe conferência posterior**. Medido: `requestSession` roda uma única vez, no `useEffect` de montagem do provider (`auth.tsx:97-99`); o `me()` só aplica quando o status **não** é `authenticated` (`:147`); e o `Login.tsx:25` chama `me()` **ao montar**, antes de autenticar. Depois de sair e entrar, nada relê o `whoami`, e `restaurants` ficaria `[]` pela sessão inteira — ou seja, a etapa de escolha da RF-09 **nunca apareceria** no caminho que a RN-07 existe para proteger.
+- **RF-04a** — `POST /login` bem-sucedido seguido de `whoami` que falha **não** abre o shell: cai no mesmo tratamento da conferência de sessão (`unreachable`, ou `unauthenticated` no 401). *Por quê:* o servidor respondeu o login e parou de responder; abrir o shell aí o montaria sem a loja decidida, que é o que a RN-07 proíbe.
 
 ### O vínculo revogado
 
@@ -103,4 +104,5 @@ O PDV passa a ter identidade de loja própria: a sessão é lida do `whoami`; qu
 | 2026-12-16 | A escolha é **preferência por instalação** em `userData`, reaplicada depois do login | Não é opção: o `PATCH` muda só a sessão, e o login refaz o claim da loja default. Sem gravar, o PDV volta sozinho para a default (RN-01) |
 | 2026-12-16 | Trocar depois é **tela + confirmação**, não seletor de um clique na sidebar | No painel um clique errado troca uma visão; aqui ele migra o `printer_ping` e passa a imprimir os pedidos de outra loja em papel (RN-08) |
 | 2026-12-16 | A primeira escolha é **etapa no login**, antes do shell | O `AppShell` é o dono dos hooks de impressão: montá-lo antes da escolha imprime pela loja do token (RN-07) |
+| 2026-12-16 | O **login** também resolve a sessão pelo `whoami`, em vez de confiar numa "conferência posterior" que não existe | Medido na execução da task 01: `requestSession` roda uma vez na montagem e o `me()` tem guarda de `authenticated`. Sem isto, `restaurants` fica vazia depois de sair e entrar, e a etapa de escolha nunca aparece (RF-04) |
 | 2026-12-16 | A sessão passa a ler o **`whoami`** | `is_public = 1`, superconjunto do `/users/me`, e já traz `restaurants[]`. De quebra mata o 403 ao reabrir das 53 contas medidas (RN-03) |

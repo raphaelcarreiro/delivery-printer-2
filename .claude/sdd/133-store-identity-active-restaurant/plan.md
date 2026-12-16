@@ -2,7 +2,7 @@
 
 **Spec:** [spec.md](./spec.md)
 **Issue da feature:** [#133](https://github.com/sgrande-delivery/delivery-printer/issues/133)
-**Branch de trabalho:** `feat/133-store-identity-active-restaurant`: uma por spec, com todas as tasks em sequência, um commit por task e um PR no fim. O `/execute` completa com a base e a data
+**Branch de trabalho:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16 — e **não** de `origin/master`, que ainda não tem a spec (PR [#139](https://github.com/sgrande-delivery/delivery-printer/pull/139) aberto). Uma branch por spec, todas as tasks em sequência, um commit por task e um PR no fim
 
 ## Abordagem técnica
 
@@ -59,7 +59,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 
 | # | Task | Issue | Arquivo | Depende de | Status |
 |---|------|-------|---------|------------|--------|
-| 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | pendente |
+| 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | executada |
 | 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | pendente |
 | 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | pendente |
 | 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | pendente |
@@ -100,6 +100,24 @@ Além de `npm run typecheck`, `npm test` e `npm run lint` (baseline: 0 erros e *
 - Não encosta em empacotamento nem em autoupdate: **não** precisa empacotar nem abrir o asar.
 
 ## Aprendizados que valem para as próximas tasks
+
+### Não existe "conferência de sessão depois do login" — medido na task 01
+
+A task 01 foi escrita afirmando que, depois do login, *"quem traz a lista é a conferência"*. **É falso, e o review apanhou por medição.** Os três fatos, todos em `src/renderer/providers/auth.tsx`:
+
+- `requestSession` roda **uma vez**, no `useEffect` de montagem do provider (`:97-99`);
+- `me()` lê o `whoami` mas só chama `applySession` quando o status **não** é `authenticated` (`:147`);
+- o `Login.tsx:25` chama `me()` **ao montar**, antes de autenticar — e o `login()` (`:105`) marca `authenticated` direto, com o corpo do `POST /login`, que tem outra forma (`response.data.data`) e **não** traz `restaurants`.
+
+Logo: depois de sair e entrar, `restaurants` fica `[]` pela sessão inteira, e **a task 04 tem de disparar a leitura ela mesma** — a etapa de escolha nunca apareceria no caminho da RF-09, que é justamente o que a RN-07 protege. Virou a RF-04/RF-04a da spec.
+
+O mesmo buraco tem um segundo efeito, menor e já endereçado pela mesma correção: o `logout()` limpa `restaurants`, mas o `login()` não. No caminho em que o `apiErrorInterceptor` empurra `/login` sem o provider sair de `authenticated`, logar com **outra** conta herdaria a lista da anterior.
+
+**Duas formas de sessão alimentando o mesmo estado é a causa raiz.** A correção da task 04 é fazer o login resolver pelo `whoami` como todo o resto, e não acrescentar um terceiro caminho.
+
+### A rede de teste tem de cobrir cada chamada, não a rota "em geral"
+
+Ainda na task 01: `requestSession` e `fetchPrinterSettings` tinham asserção, e o `me()` **não**. Trocar só o `me()` de volta para `/users/me` passava a **suíte inteira** — 96 arquivos, 1341 testes, zero falha. Asserção por chamada, com `toHaveBeenNthCalledWith` quando há mais de uma no mesmo teste; "a rota certa é chamada em algum lugar" não é rede.
 
 ### A adjacência com a spec 123, que ainda está `pendente`
 

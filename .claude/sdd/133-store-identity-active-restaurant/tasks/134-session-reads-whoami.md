@@ -5,7 +5,8 @@
 **Tipo:** feature
 **Processo:** renderer
 **Depende de:** (nenhuma)
-**Status:** pendente
+**Status:** executada
+**Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
 
@@ -108,6 +109,16 @@ Ainda em `auth.tsx`:
 
 > O `login` (`:92-105`) **não** muda: ele continua marcando a sessão com `response.data.data`, que é o corpo do `POST /login` e não tem `restaurants`. Quem traz a lista depois do login é a conferência — e é por isso que a task 04 depende desta.
 
+### 4. O terceiro ponto, achado na execução
+
+`src/renderer/services/printerSettings.ts` (alterado). **A task foi escrita dizendo "os dois pontos" e estava errada:** `fetchPrinterSettings` (`:65`) também chamava `GET /users/me`, e é ela que a tela de Configurações de impressão chama ao montar (`PrinterSettings.tsx:30`, o `revalidate`). Tinha exatamente o mesmo defeito de 403, no caminho em que ele é mais caro — a tela cai no cartão "Não foi possível ler as configurações de impressão", que culpa o cadastro do restaurante por um erro de permissão.
+
+Ela lê `response.data.restaurant.printer_settings`, e o `whoami` anexa `printer_settings` (`WhoamiUseCase::loadRestaurantRelations`), então a troca é segura — conferido no código da `delivery-api`, não deduzido da spec.
+
+O critério `grep -rn "users/me" src/` vazio é o que apanhou isto, e é por isso que ele vale mais que a contagem de pontos no corpo da task. Ele continua achando **uma** ocorrência, no comentário de `auth.tsx:86`, que é o texto que esta task mandou escrever: nenhuma chamada sobrou.
+
+`src/renderer/components/printers/Printers.tsx`: um comentário que citava a rota antiga.
+
 ## Testes
 
 `src/renderer/providers/__tests__/auth.test.tsx` (alterado). O arquivo já mocka `renderer/services/api` com `{ get, post }` (`:10-12`) e tem o helper `sessionBody()` (`:34-36`):
@@ -125,3 +136,38 @@ Ainda em `auth.tsx`:
 - [ ] Corpo sem `restaurants` resolve a sessão com lista vazia, sem cair em `unreachable`
 - [ ] `npm run typecheck` e `npm test` passam; `npm run lint` continua com 0 erros e 1 aviso
 - [ ] Em `npm run dev` contra a API de **dev**, logar e reabrir o app mantém o shell aberto
+
+## Implementação
+
+Executada em 2026-12-16, na branch `feat/133-store-identity-active-restaurant`.
+
+### Produção
+
+- `src/renderer/types/accountRestaurant.ts` (novo) — o tipo `AccountRestaurant`. Conferido campo a campo contra `AccountRestaurantPresenter` + `AccountRestaurantOutput` da `delivery-api`; o `profile.id` é `string` porque `admin_user_profile_id` é coluna uuid (`foreignUuid`, migration `2026_11_17_100000_create_table_admin_user_restaurants.php:14`).
+- `src/renderer/providers/auth.tsx` — `requestSession` e `me` passaram a `GET /whoami`, com o comentário do porquê; estado `restaurants`, preenchido no `applySession` com `data.restaurants ?? []`; `logout` limpa a lista; `AuthContextData` e o `value` do `useMemo` ganharam o campo **e** a dependência. O `login()` não mudou — e é essa a parte que a RF-04 corrigiu depois (ver abaixo).
+- `src/renderer/services/printerSettings.ts` — o terceiro ponto (seção 4).
+- `src/renderer/components/printers/Printers.tsx` — um comentário.
+
+### Testes
+
+- `src/renderer/providers/__tests__/auth.test.tsx` — os dois testes que afirmavam `/users/me` atualizados; dois novos (a lista de dois itens chega ao contexto; corpo sem `restaurants` resolve `authenticated` com `[]`); o de logout confere que a lista esvazia; helper `accountRestaurant(...)` **tipado** como `AccountRestaurant`, para o `tsc` provar que o mock honra o contrato.
+- `src/renderer/components/printer-settings/__tests__/PrinterSettings.test.tsx` — asserção de rota atualizada.
+- **Acrescentado no review:** `toHaveBeenNthCalledWith(2, '/whoami')` no teste do `me()`. Sem ele, mutar **só** o `me()` de volta para `/users/me` passava a suíte inteira. Virou aprendizado no plan.
+
+### Verificação
+
+| | Antes | Depois |
+|---|---|---|
+| `npm run typecheck` | 0 erros | 0 erros |
+| `npm run lint` | 0 erros, 1 aviso | 0 erros, 1 aviso (o mesmo, `Login.tsx:22`) |
+| `npm test` | 96 arquivos / 1339 testes | 96 arquivos / **1341** testes |
+
+Mutações conferidas por mim: `requestSession` → `/users/me` derruba 2 testes; `fetchPrinterSettings` → 1; `me()` → 1 (depois da correção do review). O arquivo mutado foi restaurado e o md5 confere.
+
+`grep -rn "users/me" src/` devolve **uma** ocorrência: o comentário de `auth.tsx:86`, que esta task mandou escrever. Nenhuma chamada sobrou.
+
+**Não verificado:** `npm run dev` contra a API de dev — logar e reabrir com conta cujo perfil não tem `team.user.view`/`team.role.view`, que é o defeito que esta task conserta. jsdom não alcança.
+
+### O que esta task mudou na spec
+
+O review mediu que **não existe conferência de sessão depois do login**, que era a premissa desta task e do desenho da task 04. Virou a **RF-04/RF-04a** da spec e dois aprendizados no plan, e o conserto ficou na task 04, onde a lista é consumida. Esta task continua coerente sozinha: no caminho de abertura do app a lista chega, e nada a consome ainda.

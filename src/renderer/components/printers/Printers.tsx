@@ -17,7 +17,7 @@ import styles from './Printers.module.css';
 const Printers: React.FC = () => {
   const { status, printers, devices, devicesRead, refresh, reload, revalidate } = usePrinters();
   const { handleOpen } = useMessaging();
-  // O tamanho da loja já veio no `/users/me`, dentro de `restaurant.printer_settings`: o estado herdado diz o
+  // O tamanho da loja já veio no `/whoami`, dentro de `restaurant.printer_settings`: o estado herdado diz o
   // número sem requisição nova.
   const { restaurant } = useAuth();
   const restaurantFontSizePx =

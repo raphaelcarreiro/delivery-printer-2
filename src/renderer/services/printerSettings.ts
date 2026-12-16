@@ -1,7 +1,7 @@
 import { api } from './api';
 import type { PrinterSetting } from 'renderer/types/restaurant';
 
-// The baseline is restaurant.printer_settings from /users/me, kept as a bag on purpose: the
+// The baseline is restaurant.printer_settings from /whoami, kept as a bag on purpose: the
 // settings are key/value ROWS in the delivery-api, so no key is guaranteed, and a key this app
 // has never heard of has to survive a round trip.
 //
@@ -64,7 +64,7 @@ export async function updatePrinterSettings(
 // over a stale one would undo what the admin panel changed since (the installer version included).
 // Returns null when the answer does not look like printer settings, so the caller keeps what it has.
 export async function fetchPrinterSettings(): Promise<PrinterSettingsData | null> {
-  const response = await api.get('/users/me');
+  const response = await api.get('/whoami');
   const source: unknown = response?.data?.restaurant?.printer_settings;
 
   if (!source || typeof source !== 'object' || Array.isArray(source)) {

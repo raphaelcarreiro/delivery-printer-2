@@ -6,6 +6,7 @@
 **Processo:** main + renderer (par de canal IPC)
 **Depende de:** (nenhuma)
 **Status:** pendente
+**Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
 

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
 import AuthProvider, { SessionStatus, useAuth } from '../auth';
+import { AccountRestaurant } from 'renderer/types/accountRestaurant';
 import ProtectedRoute from 'renderer/routes/ProtectedRoute';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
@@ -35,6 +36,19 @@ function sessionBody(name = 'Ana') {
   return { id: 1, name, restaurant: { id: 7, name: 'Pizzaria', is_open: true } };
 }
 
+function accountRestaurant(uuid: string, isActiveView: boolean): AccountRestaurant {
+  return {
+    uuid,
+    name: `Loja ${uuid}`,
+    alias: null,
+    image: null,
+    rule: 'admin-admin',
+    profile: null,
+    is_active_view: isActiveView,
+    is_root: false,
+  };
+}
+
 function renderProvider() {
   const { result } = renderHook(() => useAuth(), { wrapper: AuthProvider });
   return result;
@@ -56,7 +70,7 @@ describe('AuthProvider session status', () => {
     vi.restoreAllMocks();
   });
 
-  it('becomes authenticated with user and restaurant when /users/me answers 200', async () => {
+  it('becomes authenticated with user and restaurant when /whoami answers 200', async () => {
     http.get.mockResolvedValue({ data: sessionBody() });
 
     const auth = renderProvider();
@@ -67,6 +81,26 @@ describe('AuthProvider session status', () => {
     expect(auth.current.loading).toBe(false);
     expect(auth.current.user.name).toBe('Ana');
     expect(auth.current.restaurant).toEqual(sessionBody().restaurant);
+    expect(http.get).toHaveBeenCalledWith('/whoami');
+  });
+
+  it('exposes the account restaurants from the whoami body', async () => {
+    const restaurants = [accountRestaurant('a', true), accountRestaurant('b', false)];
+    http.get.mockResolvedValue({ data: { ...sessionBody(), restaurants } });
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    expect(auth.current.restaurants).toEqual(restaurants);
+  });
+
+  it('resolves the session with an empty list when the body has no restaurants', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    expect(auth.current.restaurants).toEqual([]);
   });
 
   it('becomes unauthenticated and not unreachable on 401', async () => {
@@ -137,6 +171,8 @@ describe('AuthProvider session status', () => {
 
     expect(auth.current.sessionStatus).toBe('authenticated');
     expect(auth.current.restaurant).toEqual(sessionBody().restaurant);
+    // O me() é o segundo ponto da RF-01: sem esta asserção ele volta ao /users/me sem nenhum teste cair.
+    expect(http.get).toHaveBeenNthCalledWith(2, '/whoami');
   });
 
   it('me does not reapply the session when the provider is already authenticated', async () => {
@@ -157,11 +193,12 @@ describe('AuthProvider session status', () => {
   });
 
   it('logout moves to unauthenticated and clears the session', async () => {
-    http.get.mockResolvedValue({ data: sessionBody() });
+    http.get.mockResolvedValue({ data: { ...sessionBody(), restaurants: [accountRestaurant('a', true)] } });
     http.post.mockResolvedValue({});
 
     const auth = renderProvider();
     await settle(auth, 'authenticated');
+    expect(auth.current.restaurants).toHaveLength(1);
 
     await act(async () => {
       await auth.current.logout();
@@ -170,6 +207,7 @@ describe('AuthProvider session status', () => {
     expect(http.post).toHaveBeenCalledWith('/logout');
     expect(auth.current.sessionStatus).toBe('unauthenticated');
     expect(auth.current.restaurant).toBeNull();
+    expect(auth.current.restaurants).toEqual([]);
     expect(auth.current.user).toEqual({});
   });
 
@@ -203,14 +241,14 @@ describe('AuthProvider session status', () => {
     expect(auth.current.sessionStatus).toBe('unauthenticated');
   });
 
-  it('asks /users/me exactly once on boot', async () => {
+  it('asks /whoami exactly once on boot', async () => {
     http.get.mockResolvedValue({ data: sessionBody() });
 
     const auth = renderProvider();
     await settle(auth, 'authenticated');
 
     expect(http.get).toHaveBeenCalledTimes(1);
-    expect(http.get).toHaveBeenCalledWith('/users/me');
+    expect(http.get).toHaveBeenCalledWith('/whoami');
   });
 });
 

@@ -128,7 +128,7 @@ describe('PrinterSettings', () => {
 
       await waitFor(() => expect(api.get).toHaveBeenCalled());
       expect(api.get).toHaveBeenCalledTimes(1);
-      expect(api.get).toHaveBeenCalledWith('/users/me');
+      expect(api.get).toHaveBeenCalledWith('/whoami');
       expect(api.get).not.toHaveBeenCalledWith('/printerSettings');
     });
 

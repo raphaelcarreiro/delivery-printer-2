@@ -2,6 +2,7 @@ import React, { ReactNode, useCallback, useContext, useEffect, useMemo, useRef, 
 import { AxiosError } from 'axios';
 import { User } from 'renderer/types/user';
 import { PrinterSetting, Restaurant } from 'renderer/types/restaurant';
+import { AccountRestaurant } from 'renderer/types/accountRestaurant';
 import { api } from 'renderer/services/api';
 import { log } from 'renderer/services/log';
 
@@ -34,6 +35,7 @@ interface AuthContextData {
   me(): Promise<void>;
   user: User;
   restaurant: Restaurant | null;
+  restaurants: AccountRestaurant[];
   setRestaurantIsOpen(isOpen: boolean): void;
   setPrinterSettings(settings: PrinterSetting): void;
 }
@@ -61,21 +63,33 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   // a separate store.
   const [user, setUser] = useState<User>({} as User);
   const [restaurant, setRestaurant] = useState<Restaurant | null>(null);
+  // As lojas que esta conta pode atender. Vazia enquanto a sessão não resolveu, e com um item só para
+  // 301 das 302 contas do parque — a escolha de loja existe para o resto.
+  const [restaurants, setRestaurants] = useState<AccountRestaurant[]>([]);
 
-  const applySession = useCallback((data: User & { restaurant: Restaurant }): void => {
-    setRestaurant(data.restaurant);
-    setUser(data);
-    setSessionStatus('authenticated');
-  }, []);
+  const applySession = useCallback(
+    (data: User & { restaurant: Restaurant; restaurants?: AccountRestaurant[] }): void => {
+      setRestaurant(data.restaurant);
+      // Opcional no tipo porque a resposta não é validada (CLAUDE.md): o que chega é afirmação, não prova.
+      setRestaurants(data.restaurants ?? []);
+      setUser(data);
+      setSessionStatus('authenticated');
+    },
+    []
+  );
 
   const failSession = useCallback((err: unknown): void => {
     log.error('session check failed', err);
     setSessionStatus(isSessionRefused(err) ? 'unauthenticated' : 'unreachable');
   }, []);
 
+  // O whoami, e não o /users/me: aquele casa com GET api/admin/users/{id}, que é rota com permissão
+  // (team.user.view / team.role.view) e responde 403 para perfil de garçom ou caixa — e 403 aqui vira
+  // "sem conexão", porque isSessionRefused é 401 estrito. O whoami é público para admin autenticado e
+  // devolve um superconjunto, com as lojas da conta (RN-03).
   const requestSession = useCallback((): void => {
     api
-      .get('/users/me')
+      .get('/whoami')
       .then(response => applySession(response.data))
       .catch(failSession);
   }, [applySession, failSession]);
@@ -121,13 +135,14 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     await api.post('/logout');
     setSessionStatus('unauthenticated');
     setRestaurant(null);
+    setRestaurants([]);
     setUser({} as User);
   }, []);
 
   // Login calls this on mount; when the session turns out valid while the provider
   // thought otherwise, adopt it so ProtectedRoute does not bounce back to /login.
   const me = useCallback(async () => {
-    const response = await api.get('/users/me');
+    const response = await api.get('/whoami');
 
     if (sessionStatusRef.current !== 'authenticated') {
       applySession(response.data);
@@ -156,6 +171,7 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       me,
       user,
       restaurant,
+      restaurants,
       setRestaurantIsOpen,
       setPrinterSettings,
     }),
@@ -168,6 +184,7 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       me,
       user,
       restaurant,
+      restaurants,
       setRestaurantIsOpen,
       setPrinterSettings,
     ]

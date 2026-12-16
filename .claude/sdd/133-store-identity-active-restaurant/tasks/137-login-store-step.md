@@ -6,6 +6,7 @@
 **Processo:** renderer
 **Depende de:** 01 (#134), 03 (#136)
 **Status:** pendente
+**Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
 
@@ -17,7 +18,11 @@ Fazer a instalação declarar de qual loja ela é, antes de o shell abrir, quand
 - **Por que antes do shell, e não um aviso dentro dele** (RN-07): o `AppShell` é o **dono único** dos hooks de socket e de impressão (`src/renderer/components/layout/AppShell.tsx:25-29`, RN-06 da spec 38). Montá-lo antes de a loja estar decidida põe o `usePrintingOrder` no ar com a sala da loja do token — e aí o PDV imprime, em papel, o pedido de outra loja. É o único jeito desta frente causar dano físico.
 - **A escolha vive fora do `AppShell`, na moldura do `StateLayout`** (`src/renderer/components/layout/StateLayout.tsx`), como o carregando e o sem conexão — então **não há rota nova**: é mais um degrau da escada do `ProtectedRoute` (`src/renderer/routes/ProtectedRoute.tsx:13-33`). O nome "etapa do login" descreve o que o operador vê, não uma rota.
 - **O caminho de 301 das 302 contas não muda** (RN-09). Com um vínculo só: nenhuma tela nova, nenhuma requisição a mais, nenhum degrau a mais. Regressão aqui atinge o parque inteiro para servir um caso que ainda não existe.
-- **A lista vem do `whoami`** (task 01), já no `useAuth().restaurants`. **Não** chame `GET /account/restaurants`: é a mesma lista, e seria uma requisição a mais no caminho de todo PDV.
+- **A lista vem do `whoami`** (task 01), já no `useAuth().restaurants` — **mas não depois do login, e esta task tem de resolver isso.** Medido na execução da task 01 (ver "Aprendizados" do plan): `requestSession` roda uma vez na montagem do provider, o `me()` só aplica quando o status **não** é `authenticated`, e o `login()` marca `authenticated` direto com o corpo do `POST /login`, que tem outra forma e **não** traz `restaurants`. Depois de sair e entrar, a lista fica `[]` pela sessão inteira e a etapa **nunca apareceria** — justo no caminho que a RN-07 protege.
+
+  **O conserto é fazer o `login()` resolver a sessão pelo `whoami`**, em vez de marcar a sessão com o corpo do `POST /login` (RF-04): `POST /login` → `GET /whoami` → `applySession`. Com isso o estado da sessão passa a ter **um** produtor e **uma** forma, que é a causa raiz do buraco; não acrescente um terceiro caminho (nem afrouxe a guarda do `me()`, que existe para o `ProtectedRoute` não devolver o `Login` num laço — ver "Dívida conhecida" da regra da interface).
+
+  **`whoami` que falha depois de um login bem-sucedido** não abre o shell: vai para o mesmo `failSession` da conferência (RF-04a), porque abrir o shell ali o montaria sem a loja decidida. E o `login()` passa a limpar `restaurants` junto de `user` e `restaurant` — hoje só o `logout()` limpa, então logar com outra conta pelo caminho em que o interceptor empurra `/login` herda a lista da anterior. **Não** chame `GET /account/restaurants`: é a mesma lista, e seria uma requisição a mais no caminho de todo PDV.
 - **A troca chama `PATCH /account/active-restaurant`** com `{ restaurant_uuid }`. A rota é `is_public = 1` (conferido na tabela `routes` em produção) e responde `{ access_token, restaurant: { uuid, name }, rule, profile, permissions }`, mais os cookies `token` e `socket-admin-access-token` renovados. O `restaurant` da resposta é **recorte** (`uuid` e `name`), não o objeto inteiro que a sessão usa — então, depois de trocar, **reconfira a sessão** (`me()`/`requestSession`) para ter de volta `printer_settings` e o resto. Adotar o recorte como se fosse o `Restaurant` completo deixaria a tela de Configurações sem `printer_settings`.
 - **Trocar para a loja que já está ativa responde 200** e reemite o token igual (RF-07 da #1598). Então reaplicar a escolha não precisa de guarda contra "já é essa" para não falhar — mas vale a guarda para **não fazer a requisição à toa** em toda abertura.
 - **Escolha salva que saiu dos vínculos** (RF-12): a lista do `whoami` não traz vínculo inativo nem loja inativa, então "não está na lista" é o sinal. Descartar a escolha e pedir de novo — nunca tentar o `PATCH`, que responderia 404 `restaurant_not_linked`.
@@ -94,6 +99,8 @@ Mesmo caminho, sem tela: quando `resolveStoreChoice` devolve `switch`, o degrau 
 
 ## Critérios de aceitação
 
+- [ ] Depois de **sair e entrar**, `useAuth().restaurants` vem preenchida — é o critério que prova a RF-04, e o que falha se o `login()` continuar marcando a sessão com o corpo do `POST /login`
+- [ ] `POST /login` que passa seguido de `whoami` que falha **não** abre o shell
 - [ ] Conta com um vínculo: nenhuma tela nova, nenhuma requisição a mais
 - [ ] Conta com dois vínculos e nada salvo: a escolha aparece e o `AppShell` só monta depois dela
 - [ ] Confirmar chama `PATCH account/active-restaurant`, grava a escolha e reconfere a sessão
