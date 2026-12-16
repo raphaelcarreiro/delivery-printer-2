@@ -1,0 +1,108 @@
+# Plan — Identidade de loja do PDV sob a multiloja da API
+
+**Spec:** [spec.md](./spec.md)
+**Issue da feature:** [#133](https://github.com/sgrande-delivery/delivery-printer/issues/133)
+**Branch de trabalho:** `feat/133-store-identity-active-restaurant`: uma por spec, com todas as tasks em sequência, um commit por task e um PR no fim. O `/execute` completa com a base e a data
+
+## Abordagem técnica
+
+A frente é **quase toda do renderer**, com um pedaço pequeno e obrigatório no main: a loja escolhida é preferência por instalação, e preferência por instalação mora em arquivo sob `app.getPath('userData')`, que só o main alcança.
+
+**O que já existe e é reaproveitado, com o caminho:**
+
+| Peça | Onde | Para quê aqui |
+| --- | --- | --- |
+| `AuthProvider` | `src/renderer/providers/auth.tsx:76` (`requestSession`) e `:127` (`me`) | os dois pontos que hoje chamam `/users/me` e passam a chamar `/whoami` |
+| `apiErrorInterceptor` | `src/renderer/services/apiErrorInterceptor.ts:36-40` | onde o 401 de vínculo revogado deixa de virar `history.push('/login')` |
+| `SessionStatus` | `providers/auth.tsx:7` | a união que ganha o estado novo de vínculo revogado |
+| `ProtectedRoute` | `src/renderer/routes/ProtectedRoute.tsx:13-33` | a escada que ramifica por `sessionStatus`; o estado novo entra como mais um degrau |
+| `StateLayout` | `src/renderer/components/layout/StateLayout.tsx` | a moldura das telas de estado, fora do `AppShell` — é onde o estado novo e a escolha de loja vivem |
+| `NoConnection` | `src/renderer/components/connection/NoConnection.tsx` | o precedente de tela de estado com ação de retry |
+| `uiPreferences` + `writeFields` | `src/main/uiPreferences.ts:55-57` | o read-modify-write onde a chave da loja entra, sem arquivo novo |
+| `readJsonObject` | `src/main/jsonObjectFile.ts:50-54` | leitura que nunca lança e nunca escreve |
+| `ipcChannels` | `src/shared/ipcChannels.ts:8-31` | onde o par de canal nasce, antes do preload e do main |
+| `AppearanceSection` | `src/renderer/components/printer-settings/AppearanceSection.tsx` | o molde exato da seção "Loja": preferência local dentro de uma tela cujo resto é do restaurante |
+| `SocketStore` | `src/renderer/services/socket-store.ts:36-77` | `connect(uuid)` com guarda e `disconnect()`; é por aqui que a troca refaz a sala |
+| `useAdminSocketEvents` | `src/renderer/hooks/useAdminSocketEvents.ts:50-70` | o `printer_ping` e o `printer_exited`, que a troca precisa refazer |
+| `StepHeader` / `UsernameStep` | `src/renderer/components/login/StepHeader.tsx` | a etapa do login é mais um passo no mesmo molde |
+
+**O contrato da API, conferido em produção na tabela `routes` (2026-12-16):**
+
+| Método | Path | `is_public` | Resposta |
+| --- | --- | --- | --- |
+| `GET` | `api/admin/whoami` | **1** | o usuário + `restaurant` (com `printer_settings`, `configs`, `payment_gateway`) + `restaurants[]` + `permissions[]` |
+| `PATCH` | `api/admin/account/active-restaurant` | **1** | `{ access_token, restaurant: {uuid, name}, rule, profile, permissions }` + cookies `token` e `socket-admin-access-token` |
+| `GET` | `api/admin/account/restaurants` | **1** | `{ data: [...] }` — **não é necessária**: o `whoami` já devolve a mesma lista |
+| `GET` | `api/admin/users/{id}` | 0 | exige `team.user.view` ou `team.role.view` — é o que o app usa hoje |
+
+Cada item de `restaurants[]` (`AccountRestaurantPresenter`): `uuid`, `name`, `alias`, `image`, `rule`, `profile` (`{id, name}` ou `null`), `is_active_view`, `is_root`. Vínculo inativo e loja inativa não aparecem.
+
+O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
+
+```json
+{ "status_code": 401, "internal_code": "restaurant_link_revoked",
+  "error": "vínculo com a loja revogado", "message": "...", "detail": [] }
+```
+
+**Ele não traz o campo `code`** — só o token expirado traz (`bootstrap/app.php:150-151`: `internal_code: "access_token_expired"` **e** `code: "access_token.expired"`). É por isso que o interceptor daqui cai no ramo de "sessão recusada": o tipo `ApiResponseError` (`apiErrorInterceptor.ts:8-12`) declara `code`, `message` e `statusCode`, e o corpo real da API tem `internal_code`, `error` e `status_code`. A distinção se faz por **`internal_code`**.
+
+## Decisões arquiteturais
+
+- **A lista de lojas vem do `whoami`, não do `GET /account/restaurants`.** Uma requisição a menos no caminho que todo PDV percorre, e um estado a menos para ficar defasado. A rota dedicada fica como recurso da API que este app não precisa.
+- **O estado de vínculo revogado é um valor novo do `SessionStatus`**, não um booleano ao lado. *Por quê:* o `ProtectedRoute` já é uma escada exaustiva sobre essa união, e o `tsconfig.web.json` cobra o caso novo no `switch`/na escada — um booleano paralelo permitiria os dois verdadeiros ao mesmo tempo e não cobraria nada.
+- **A escolha da loja é uma chave do `ui-preferences.json`, não um arquivo novo.** O módulo já faz read-modify-write e já tem teste; arquivo novo duplicaria o padrão de leitura tolerante por nada. Guarda o `uuid`, não o `id`: é o `uuid` que o socket e o `PATCH` usam.
+- **A etapa de escolha vive fora do `AppShell`, na moldura do `StateLayout`.** É a consequência direta da RN-07: o shell é o dono dos hooks de impressão, e ele não pode montar antes de a loja estar decidida. Isso também dispensa rota nova — a escolha é um degrau do `ProtectedRoute`, como o carregando e o sem conexão.
+- **A seção "Loja" não entra na barra de alterações não salvas** do `PrinterSettingsForm`, igual à "Aparência": ela não vai para o `PUT /printerSettings` e aplica na hora, depois da confirmação.
+- **A reconexão dos sockets mora na mesma task da troca** (05). *Por quê:* `master` publica (CLAUDE.md), e uma troca que não reconecta deixaria o PDV ouvindo a loja antiga enquanto a tela diz outra — pior no ar do que não ter troca.
+
+## Tasks
+
+| # | Task | Issue | Arquivo | Depende de | Status |
+|---|------|-------|---------|------------|--------|
+| 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | pendente |
+| 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | pendente |
+| 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | pendente |
+| 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | pendente |
+| 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | pendente |
+
+Status: `a especificar` → `pendente` → `executada` → `shipped`.
+
+## Ordem de execução
+
+`01 → 02 → 03 → 04 → 05`, e a ordem é escolhida para que **cada commit valha sozinho no ar**, já que `master` publica:
+
+1. **01 primeiro** porque é a única task que **conserta um defeito já vivo** sem depender de nada: a troca para o `whoami` tira o PDV da dependência de uma permissão de gestão de equipe, e as 53 contas medidas param de cair em "sem conexão" ao reabrir. Se a frente parasse aqui, o parque já teria saído no lucro.
+2. **02 em seguida**, também autônoma, porque mata o laço mudo. As duas primeiras tasks são robustez e não têm UI nova de escolha — é o que a spec chama de camada 1.
+3. **03 antes de 04 e 05** porque as duas gravam e leem a preferência; sem ela, a escolha feita em qualquer das duas evaporaria no próximo login, que é o defeito que a frente existe para matar.
+4. **04 antes de 05** porque a primeira escolha é o caminho que garante que o shell não monta na loja errada (RN-07); a troca posterior é conforto em cima disso. Invertido, a 05 entregaria troca para uma instalação que ainda não sabe decidir a primeira loja.
+5. **05 por último** porque é a única que mexe em socket já conectado, e é a que mais depende de olho humano (ver "Verificação da entrega").
+
+## Dependências de outros repos
+
+**Nada a esperar.** As três rotas que esta frente consome já existem, são `is_public` e estão **em produção** — conferido na tabela `routes` do banco de produção em 2026-12-16. A [delivery-api#1598](https://github.com/sgrande-delivery/delivery-api/issues/1598) está em `origin/master` de lá. Não há etapa de aprovação e não há mock: implementa-se contra o contrato acima.
+
+**Uma issue precisa nascer na `delivery-api`, e ela não bloqueia esta frente:** quando `admin_users.restaurant_id` perde o vínculo ativo, **os dois ramos** do `ActiveRestaurantResolverService::resolve` falham (com claim, pelo `uuid`; sem claim, pelo fallback na mesma loja default), e a conta fica trancada fora de todo `/api/admin` **sem caminho de volta pela API** — inclusive conta de suporte, porque o `bindActiveRestaurant` roda no `Authenticate`, **antes** do `SUPPORT_BYPASS` do `RoutePermissionDecider`. Foi medido em produção em 2026-12-16, com a conta `admin_users.id = 1` (default na loja 2 sem vínculo, único vínculo na loja 1), e só se resolveu escrevendo no banco. A RN-21 da #1598 garantiu que nenhuma conta **nasce** sem vínculo; não garantiu que a loja default **continue** tendo um. Esta frente não conserta isso — ela só para de transformá-lo em laço mudo (tasks 02).
+
+**Ordem de deploy:** esta frente sobe sozinha e a qualquer momento. Vale lembrar o que o CLAUDE.md diz: **a atualização chega quando o operador fecha o app pela bandeja**, e ele vive lá — pode levar dias, e fechar pela janela (X) não produz `quit` nenhum. Então o conserto do 403 das 53 contas só chega a cada PDV quando aquele PDV for efetivamente fechado.
+
+## Verificação da entrega
+
+Além de `npm run typecheck`, `npm test` e `npm run lint` (baseline: 0 erros e **1** aviso, o `react-hooks/set-state-in-effect` do `Login.tsx:23`):
+
+- **Em `npm run dev`, contra a API de dev** — nunca contra a de produção, porque o `printer_ping` registraria esta máquina como impressora do restaurante (CLAUDE.md):
+  - logar com conta de **um** vínculo: o login e o shell não mudam em nada, e nenhuma etapa nova aparece;
+  - logar com conta de **dois** vínculos sem escolha salva: a etapa aparece, o shell só abre depois, e o pé da sidebar mostra a loja escolhida;
+  - fechar e reabrir: entra direto na loja escolhida;
+  - **sair e entrar de novo**: entra direto na loja escolhida — é este o passo que prova a RN-01, e é o único que falha se a preferência não for reaplicada;
+  - trocar pela seção "Loja": o diálogo nomeia as duas lojas, e depois de confirmar o `printer_ping` sai com a loja nova.
+- **No painel**, conferir que a impressora aparece online na loja nova e **some** da antiga — é o que prova o `printer_exited` da RF-16, e nenhum teste de jsdom o alcança.
+- **Vínculo revogado:** desativar o vínculo no banco de dev com o app aberto e conferir que aparece o estado com "sair" e "tentar de novo", e **nunca** a tela piscando. Depois de sair, conferir que a escolha de loja gravada em `ui-preferences.json` foi embora.
+- Não encosta em empacotamento nem em autoupdate: **não** precisa empacotar nem abrir o asar.
+
+## Aprendizados que valem para as próximas tasks
+
+### A adjacência com a spec 123, que ainda está `pendente`
+
+A [#123](https://github.com/sgrande-delivery/delivery-printer/issues/123) (*"O login deixa de sondar o e-mail na API"*) tem a task [#124](https://github.com/sgrande-delivery/delivery-printer/issues/124) em `pendente` e **mexe nos mesmos arquivos**: ela tira o `checkEmail` do `providers/auth.tsx` (interface, implementação, valor e dependências do `useMemo`) e mexe no `Login.tsx`. Esta frente mexe no mesmo provider (`requestSession`/`me`) e acrescenta uma etapa ao login.
+
+Não há conflito de intenção, mas há conflito **textual** garantido no `auth.tsx` e nos rótulos de passo do login — hoje `"Passo 1 de 2"` e `"Passo 2 de 2"` (`UsernameStep.tsx:15`, `PasswordStep.tsx:40`). Quem executar a segunda das duas frentes rebaseia; quem escrever a task 04 **não** deve presumir dois passos fixos no texto.
