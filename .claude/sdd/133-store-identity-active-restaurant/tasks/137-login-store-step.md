@@ -78,6 +78,17 @@ Falha em qualquer passo: mensagem pelo `useMessaging()` e a escolha **não** é 
 
 Mesmo caminho, sem tela: quando `resolveStoreChoice` devolve `switch`, o degrau mostra o `InsideLoading` enquanto troca, e segue para o shell. É **este** o passo que faz a escolha sobreviver a sair e entrar — e o que falha silenciosamente se alguém "simplificar" o degrau para só olhar a escolha salva.
 
+### A limpeza da escolha no `logout` (RN-05) é desta task
+
+Acrescentado em 2026-12-16, para o item não cair no vão: a task 02 registrou que *"sair precisa limpar **também** a escolha de loja gravada"* e não tinha como cumprir, porque a preferência não existia; a task 03 entregou o `clear()` e o canal, mas deixou explícito que **a chamada no `logout` não é dela**. É aqui, porque esta task já reescreve o ciclo de sessão no mesmo arquivo.
+
+Dois cuidados, os dois medidos nas tasks anteriores:
+
+- **Os dois caminhos do `logout`.** A task 02 deu ao `logout()` um `catch` que engole o 401 de vínculo revogado (porque `POST /logout` também responde 401 nesse estado). A limpeza tem de acontecer **nos dois** — e o caminho do 401 engolido é justamente o mais importante, porque é exatamente a conta que perdeu o acesso àquela loja.
+- **Falha ao limpar não pode trancar o `logout`.** Gravar pode rejeitar (o `save`/`clear` da task 03 propaga a rejeição de propósito). Se limpar falhar, sair tem de acontecer assim mesmo: a alternativa é o operador preso numa sessão que ele pediu para encerrar. Registre por `log`, não por exceção.
+
+Critério próprio: sair com a escolha gravada deixa a preferência vazia, **inclusive** quando o `POST /logout` responde 401 de vínculo revogado.
+
 ## Testes
 
 `src/renderer/components/store/__tests__/storeChoice.test.ts` (novo) — a função pura, que é onde a regra mora:
@@ -101,6 +112,7 @@ Mesmo caminho, sem tela: quando `resolveStoreChoice` devolve `switch`, o degrau 
 
 - [ ] Depois de **sair e entrar**, `useAuth().restaurants` vem preenchida — é o critério que prova a RF-04, e o que falha se o `login()` continuar marcando a sessão com o corpo do `POST /login`
 - [ ] `POST /login` que passa seguido de `whoami` que falha **não** abre o shell
+- [ ] Sair apaga a escolha gravada, **nos dois** caminhos do `logout`, e falhar ao apagar não impede de sair
 - [ ] Conta com um vínculo: nenhuma tela nova, nenhuma requisição a mais
 - [ ] Conta com dois vínculos e nada salvo: a escolha aparece e o `AppShell` só monta depois dela
 - [ ] Confirmar chama `PATCH account/active-restaurant`, grava a escolha e reconfere a sessão

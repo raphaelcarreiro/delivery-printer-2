@@ -125,6 +125,13 @@ const electronHandler = {
   setPrinterPreferences: (devices: PrinterPreferences): Promise<PrinterPreferences> =>
     ipcRenderer.invoke(INVOKE_CHANNELS.setPrinterPreferences, devices),
 
+  // O uuid da loja que este computador atende, ou null quando ninguém escolheu.
+  activeRestaurant: (): Promise<string | null> => ipcRenderer.invoke(INVOKE_CHANNELS.activeRestaurant),
+
+  // null apaga a escolha. Resolve depois de o arquivo ter sido gravado.
+  setActiveRestaurant: (uuid: string | null): Promise<void> =>
+    ipcRenderer.invoke(INVOKE_CHANNELS.setActiveRestaurant, uuid),
+
   // Only when the resolved light/dark changes, not on every system appearance event.
   onUiThemeChanged: (listener: (resolved: ResolvedTheme) => void): (() => void) => {
     const handler = (_event: unknown, resolved: ResolvedTheme): void => listener(resolved);

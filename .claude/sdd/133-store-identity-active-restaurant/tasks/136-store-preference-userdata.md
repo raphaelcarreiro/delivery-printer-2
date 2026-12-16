@@ -5,7 +5,7 @@
 **Tipo:** feature
 **Processo:** main + renderer (par de canal IPC)
 **Depende de:** (nenhuma)
-**Status:** pendente
+**Status:** executada
 **Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
@@ -110,3 +110,47 @@ setActiveRestaurant: (uuid: string | null): Promise<void> =>
 - [ ] A constante do canal aparece no preload **e** no main, e o `ipcChannels.test.ts` passa
 - [ ] O stub do preload em `src/__tests__/setup.ts` tem os dois canais
 - [ ] `npm run typecheck`, `npm test` e `npm run lint` sem erro novo
+
+## Implementação
+
+Executada em 2026-12-16, na branch `feat/133-store-identity-active-restaurant`.
+
+### Produção
+
+- `src/main/uiPreferences.ts` — `readActiveRestaurantUuid` / `writeActiveRestaurantUuid`, pelo `writeFields`.
+- `src/shared/ipcChannels.ts` — `activeRestaurant: 'store:active-restaurant'` e `setActiveRestaurant: 'store:set-active-restaurant'`.
+- `src/main/ipc-events/onActiveRestaurant.ts` e `onSetActiveRestaurant.ts` (novos).
+- `src/main/main.ts` (`:61-62`, os dois `ipcMain.handle`) e `src/main/preload.ts` (`:129-133`).
+- `src/renderer/hooks/useActiveRestaurantPreference.ts` (novo) — `{ uuid, loaded, save, clear }`.
+
+**Par de canal conferido por `grep`, nos quatro lugares:** `ipcChannels.ts:25-26`, `preload.ts:129-133`, `main.ts:61-62`, `setup.ts:61-62`. Os literais `store:active-restaurant` / `store:set-active-restaurant` só aparecem no `ipcChannels.ts` — nenhum solto. O `ipcChannels.test.ts` passa, com os 2 casos que o `it.each(Object.keys(INVOKE_CHANNELS))` gera sozinho.
+
+### Decisões, com o veredito do review
+
+| Decisão | Veredito |
+|---|---|
+| `null` no arquivo lê sem warning; string vazia avisa | Certo nas duas metades. `write(null)` **grava** `null` (o `JSON.stringify` só descarta `undefined`), então avisar faria o estado normal pós-logout gritar em todo boot — ao contrário do `readAutoDownloadUpdates` vizinho, onde `null` não é valor que o app grave. `''` é recusado na borda e não sai de caminho nenhum, então só vem de edição à mão: sem o aviso viraria "ninguém escolheu" calado |
+| Validação na borda do main ("string não vazia ou `null`") | Certo, e **não** virou validação de formato: nenhum regex, nenhum comprimento |
+| O hook expõe `loaded` | Necessário, e o nome tem precedente: `usePrintQueue.ts:12,55-58` tem o mesmo campo com a mesma semântica. Sem ele a 04/05 não separam "ainda lendo" de "ninguém escolheu", e o degrau da RN-07 ou monta cedo ou gira para sempre quando a leitura falha. O `finally` (em vez de `then`) é o que faz falha abrir como "ninguém escolheu" |
+| `save`/`clear` adotam só depois de a gravação resolver, e propagam a rejeição | Certo: é o único arranjo em que o estado do React não mente sobre o disco. Inverter a ordem derruba 1 teste. **Gerou um aviso para a task 05** (ordem `PATCH` × gravação), registrado nos Aprendizados |
+| Nenhum teste de cleanup do guard de "ainda montado" | Certo, e medido: apagar o guard inteiro deixa os 6 testes verdes e o React 18.3.1 não diz nada |
+
+### O que o review consertou
+
+**A borda do main nasceu sem rede nenhuma.** Medido: apagar a validação inteira de `onSetActiveRestaurant`, com o `logger.error`/rethrow junto, deixava a suíte **1383/1383 verde**. O review acrescentou 7 testes no molde do `printerPreferences.test.ts:223-249`, chamando os handlers **reais** sobre arquivo real: grava pelo canal e lê pelo canal; `null` apaga pelo canal (o caminho do logout da task 04); `it.each` de 4 valores recusados sem escrever arquivo, com `log.warn` e **sem** `log.error`; e write que falhou logando e relançando. Re-mutado depois: tirar a validação derruba 4, tirar o `logger.error`/rethrow derruba 1, `onActiveRestaurant` devolvendo `null` fixo derruba 1.
+
+Também promoveu o bloco novo a `describe` de topo — ele tinha nascido **aninhado** dentro de `describe('auto download updates preference')`, emprestando os hooks de tmpdir do vizinho.
+
+### Verificação
+
+| | Antes (`f9b3039`) | Depois |
+|---|---|---|
+| `npm run typecheck` | 0 erros | 0 erros |
+| `npm run lint` | 0 erros, 1 aviso | 0 erros, 1 aviso (o mesmo) |
+| `npm test` | 98 arquivos / 1366 testes | **99 arquivos / 1390 testes** |
+
+O review conferiu o baseline criando worktree descartável em `f9b3039` e rodando a suíte lá: 98/1366, como o briefing dizia.
+
+Mutações: `writeFields` → escrita direta derruba **6** testes, **2 deles os novos** (um inclui uma `futureKey`, que é a RN-11 literal); guard de tipo da leitura → 4; `setActiveRestaurant` fora do `main.ts` → o `ipcChannels.test.ts`; **`activeRestaurant` fora do stub do `setup.ts`** → os 6 testes do hook caem já no `beforeEach`. Esse último é o modo de falha "canal num lado só" visto de dentro do teste; de dentro do app seria `window.electron.activeRestaurant is not a function` **lançado dentro do `useEffect`**, ou seja tela quebrada — é por isso que o stub é obrigatório.
+
+**Não verificado:** Electron real. Que o arquivo em `app.getPath('userData')` sobrevive a fechar/reabrir **e** a sair/entrar é o passo da RN-01 na "Verificação da entrega" do plan, e que o `invoke` real casa com o `handle` em runtime — o gate do `ipcChannels.test.ts` é texto, não comportamento.

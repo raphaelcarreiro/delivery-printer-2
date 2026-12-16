@@ -26,16 +26,20 @@ vi.mock('../logger', () => ({ logger: log }));
 
 import {
   onResolvedChange,
+  readActiveRestaurantUuid,
   readAutoDownloadUpdates,
   readPreference,
   readSidebarWidth,
   resolve,
   setPreference,
   titleBarOverlayFor,
+  writeActiveRestaurantUuid,
   writeAutoDownloadUpdates,
   writePreference,
   writeSidebarWidth,
 } from '../uiPreferences';
+import { onActiveRestaurant } from '../ipc-events/onActiveRestaurant';
+import { onSetActiveRestaurant } from '../ipc-events/onSetActiveRestaurant';
 
 import { SIDEBAR_DEFAULT_WIDTH, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH } from 'shared/sidebarWidth';
 
@@ -293,5 +297,116 @@ describe('auto download updates preference', () => {
 
     expect(readAutoDownloadUpdates()).toBe(true);
     expect(log.warn).toHaveBeenCalled();
+  });
+});
+
+describe('active restaurant preference', () => {
+  const file = (): string => path.join(electron.userData, FILE);
+
+  beforeEach(() => {
+    electron.userData = fs.mkdtempSync(path.join(os.tmpdir(), 'store-'));
+    log.warn.mockClear();
+    log.error.mockClear();
+  });
+
+  afterEach(() => {
+    fs.rmSync(electron.userData, { recursive: true, force: true });
+  });
+
+  it('reads null when the file or the key is absent, without a warning', () => {
+    expect(readActiveRestaurantUuid()).toBeNull();
+
+    fs.writeFileSync(file(), JSON.stringify({ theme: 'dark' }));
+    expect(readActiveRestaurantUuid()).toBeNull();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('survives a round trip', () => {
+    writeActiveRestaurantUuid('0a1b2c');
+
+    expect(readActiveRestaurantUuid()).toBe('0a1b2c');
+  });
+
+  it('RN-11: saving the store keeps theme, width, auto download and a key from a future version', () => {
+    fs.writeFileSync(
+      file(),
+      JSON.stringify({ theme: 'dark', sidebarWidth: 280, autoDownloadUpdates: false, futureKey: { a: 1 } })
+    );
+
+    writeActiveRestaurantUuid('0a1b2c');
+
+    expect(JSON.parse(fs.readFileSync(file(), 'utf8'))).toEqual({
+      theme: 'dark',
+      sidebarWidth: 280,
+      autoDownloadUpdates: false,
+      futureKey: { a: 1 },
+      activeRestaurantUuid: '0a1b2c',
+    });
+
+    writePreference('light');
+    expect(readActiveRestaurantUuid()).toBe('0a1b2c');
+  });
+
+  it('null erases the choice and keeps the other keys', () => {
+    fs.writeFileSync(file(), JSON.stringify({ theme: 'dark' }));
+    writeActiveRestaurantUuid('0a1b2c');
+
+    writeActiveRestaurantUuid(null);
+
+    expect(readActiveRestaurantUuid()).toBeNull();
+    expect(readPreference()).toBe('dark');
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a number', 7],
+    ['an object', { uuid: 'x' }],
+    ['an empty string', ''],
+    ['a boolean', true],
+  ])('reads null, warns and does not throw when the value is %s', (_name, value) => {
+    fs.writeFileSync(file(), JSON.stringify({ activeRestaurantUuid: value }));
+
+    expect(readActiveRestaurantUuid()).toBeNull();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads null without throwing when the file is unreadable', () => {
+    fs.writeFileSync(file(), '{not json');
+
+    expect(readActiveRestaurantUuid()).toBeNull();
+  });
+
+  it('saves through the channel, and the read channel returns what was saved', () => {
+    onSetActiveRestaurant({}, '0a1b2c');
+
+    expect(onActiveRestaurant()).toBe('0a1b2c');
+  });
+
+  it('erases through the channel with null, which is what the logout sends', () => {
+    onSetActiveRestaurant({}, '0a1b2c');
+
+    onSetActiveRestaurant({}, null);
+
+    expect(onActiveRestaurant()).toBeNull();
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['an empty string', ''],
+    ['a number', 7],
+    ['an object', { uuid: '0a1b2c' }],
+  ])('refuses %s without writing, and without calling it a failed write', (_case, value) => {
+    expect(() => onSetActiveRestaurant({}, value)).toThrow('invalid active restaurant');
+
+    expect(fs.existsSync(file())).toBe(false);
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('logs and rethrows a write that failed', () => {
+    fs.mkdirSync(file());
+
+    expect(() => onSetActiveRestaurant({}, '0a1b2c')).toThrow();
+    expect(log.error).toHaveBeenCalledWith('preferences: could not save the active restaurant', expect.anything());
   });
 });

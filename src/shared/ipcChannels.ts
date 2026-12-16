@@ -22,6 +22,8 @@ export const INVOKE_CHANNELS = {
   setUiSidebarWidth: 'ui:set-sidebar-width',
   printerPreferences: 'printer:preferences',
   setPrinterPreferences: 'printer:set-preferences',
+  activeRestaurant: 'store:active-restaurant',
+  setActiveRestaurant: 'store:set-active-restaurant',
   updateState: 'update:state',
   checkForUpdate: 'update:check',
   downloadUpdate: 'update:download',

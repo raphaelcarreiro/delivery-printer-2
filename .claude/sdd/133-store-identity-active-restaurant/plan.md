@@ -61,7 +61,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 |---|------|-------|---------|------------|--------|
 | 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | executada |
 | 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | executada |
-| 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | pendente |
+| 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | executada |
 | 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | pendente |
 | 06 | O vínculo revogado acende a tela durante a sessão, não só ao reabrir o app | [#140](https://github.com/sgrande-delivery/delivery-printer/issues/140) | [140-revoked-link-midsession.md](./tasks/140-revoked-link-midsession.md) | 02 | executada |
 | 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | pendente |
@@ -115,6 +115,26 @@ Logo: depois de sair e entrar, `restaurants` fica `[]` pela sessão inteira, e *
 O mesmo buraco tem um segundo efeito, menor e já endereçado pela mesma correção: o `logout()` limpa `restaurants`, mas o `login()` não. No caminho em que o `apiErrorInterceptor` empurra `/login` sem o provider sair de `authenticated`, logar com **outra** conta herdaria a lista da anterior.
 
 **Duas formas de sessão alimentando o mesmo estado é a causa raiz.** A correção da task 04 é fazer o login resolver pelo `whoami` como todo o resto, e não acrescentar um terceiro caminho.
+
+### Teste de módulo não cobre a camada de handler IPC — medido na task 03
+
+O `uiPreferences.ts` tinha 10 testes novos sobre arquivo real, e mesmo assim **apagar a validação inteira de `onSetActiveRestaurant` deixava os 1383 testes verdes**. Handler é camada própria: o módulo pode estar coberto e a borda, não.
+
+**Para quem criar handler novo:** teste no molde do `printerPreferences.test.ts:223-249` — grava pelo canal e lê pelo canal, recusa sem escrever arquivo, e write que falhou loga e relança. Chamando os **handlers reais** sobre arquivo real, não mock.
+
+### O guard de "ainda montado" num hook de promessa única não tem consequência observável
+
+Medido na task 03: apagar o guard inteiro (`alive`, os dois `if` e o retorno do efeito) deixa os 6 testes do hook **verdes**, e o React 18.3.1 não diz nada. É o mesmo fundo do aprendizado da task 06. O guard fica por ser o padrão do `usePrinterPreferences` e por custar nada — **mas não escreva teste para ele**, porque seria rede vazia.
+
+### Gravar a preferência vem ANTES do `PATCH`, não depois — para a task 05
+
+O `save()`/`clear()` da task 03 só adota o valor depois que a gravação resolve, e **propaga** a rejeição de propósito (só a leitura é tolerante). Consequência que a task 05 precisa resolver: se ela fizer `PATCH /account/active-restaurant` **antes** do `save()` e a gravação falhar, a sessão fica na loja nova com o arquivo na antiga — e o próximo login troca de volta **sem nada dito**, que é exatamente o sintoma que originou esta feature.
+
+Ordem segura: **gravar primeiro**. Se por algum motivo o `PATCH` vier antes, falha de gravação é erro visível pelo `useMessaging()` e a sessão tem de ser revertida.
+
+### O hook de preferência é estado local, e já nasce com dois consumidores previstos
+
+`useActiveRestaurantPreference` é `useState`, não `createSharedStore`: dois consumidores montados ao mesmo tempo divergem, porque um `save()` num não atualiza o outro. Hoje não acontece — o degrau da task 04 vive fora do `AppShell` e desmonta antes de a seção da task 05 existir. **Se a 05 precisar que a sidebar, ou outra tela montada junto, leia a mesma chave, é `createSharedStore`.** O `usePrinterPreferences` documenta essa premissa numa linha; este hook ainda não.
 
 ### Teste de cleanup que espera o aviso do React é rede vazia — medido na task 06
 
