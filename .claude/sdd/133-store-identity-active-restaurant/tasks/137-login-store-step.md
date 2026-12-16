@@ -5,7 +5,7 @@
 **Tipo:** feature
 **Processo:** renderer
 **Depende de:** 01 (#134), 03 (#136)
-**Status:** pendente
+**Status:** executada
 **Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
@@ -35,7 +35,7 @@ Fazer a instalação declarar de qual loja ela é, antes de o shell abrir, quand
 
 `src/renderer/routes/ProtectedRoute.tsx` (alterado): depois de `authenticated` estar resolvido e **antes** de montar o `AppShell`, um degrau que pergunta se a loja está decidida. A decisão em si não mora no componente — ela é uma função pura testável, porque a regra ("precisa escolher?") é o que esta task tem de mais fácil de quebrar:
 
-`src/renderer/components/store/storeChoice.ts` (novo):
+`src/renderer/components/store/storeDecision.ts` (novo):
 
 ```ts
 // A decisão de qual loja esta instalação atende, separada do componente para ser testável sem render
@@ -120,3 +120,69 @@ Critério próprio: sair com a escolha gravada deixa a preferência vazia, **inc
 - [ ] Escolha salva fora da lista é descartada e a escolha é pedida de novo
 - [ ] Sair e entrar de novo entra direto na loja escolhida, sem passar pela escolha
 - [ ] `npm run typecheck`, `npm test` e `npm run lint` sem erro novo
+
+## Implementação
+
+Executada em 2026-12-16, na branch `feat/133-store-identity-active-restaurant`.
+
+### Produção
+
+- `src/renderer/components/store/storeDecision.ts` (novo) — `resolveStoreChoice` e `hasStoreToChoose`. **O nome não é `storeChoice.ts`**, e isso não é estética: ver o aprendizado do CI do Windows no plan.
+- `src/renderer/components/store/StoreChoice.tsx` + `.module.css` (novos) — a tela, com rótulo próprio "Última etapa"; os `"Passo 1 de 2"`/`"Passo 2 de 2"` **não** foram renumerados (a spec #123 mexe neles).
+- `src/renderer/components/store/StoreGate.tsx` (novo) — o degrau.
+- `src/renderer/services/activeRestaurant.ts` (novo) — `switchActiveRestaurant(uuid)`.
+- `src/renderer/routes/ProtectedRoute.tsx` — o shell só passa pelo gate quando `hasStoreToChoose(restaurants)`. **Nenhuma rota nova:** a escolha é degrau do `ProtectedRoute` dentro do `StateLayout`, como o carregando e o sem conexão. Saída nos dois sentidos (Confirmar e Sair).
+- `src/renderer/providers/auth.tsx` — `login()` resolve pelo `whoami` (RF-04), `reloadSession()` novo, `logout()` limpa a preferência.
+- `src/renderer/components/printer-settings/OptionCardGroup.tsx` — `value: T | null`, a variante **no primitivo**.
+
+### `resolveStoreChoice(restaurants, saved)`
+
+`ready {uuid|null} | choose {discardSaved} | switch {uuid}`. Zero ou uma loja → `ready`, qualquer que seja o `saved` (lista vazia também, para corpo truncado não travar o PDV); `saved` nulo → `choose`; `saved` fora da lista → `choose` com `discardSaved`; `saved` na lista → `ready` se `is_active_view`, senão `switch`.
+
+`hasStoreToChoose` (`length > 1`) é separado **de propósito**, pela RN-09: o hook de preferência mora dentro do `StoreGate`, e o gate só monta com mais de um vínculo. Conferido em código e por mutação (`> 1` → `> 0` derruba 4 testes): as 301 contas de uma loja só não leem arquivo, não ganham tela, não fazem requisição a mais e seguem com **uma** chamada (`whoami`).
+
+### A ordem, e o que acontece se cada passo falhar
+
+1. `save(uuid)` — **gravar vem antes do `PATCH`**. Falhou: toast, o `PATCH` não roda, a tela continua.
+2. Se a escolhida já é `is_active_view`, para aí: sem `PATCH`.
+3. `PATCH` → `reloadSession()`. `PATCH` falhou: **restaura a preferência anterior** (`clear()` se não havia nada, `save(previous)` se havia; falha na restauração só vai para o `log`), toast e volta à escolha.
+4. `whoami` da reconferência falhou: o `reloadSession` não rejeita e manda ao `failSession` — o gate desmonta e aparece o `NoConnection`. No retry o `whoami` já traz a loja nova ativa.
+
+**A task se contradizia neste ponto** — o critério pedia "PATCH falho não grava" e o aprendizado do plan manda "gravar antes". O review julgou a resolução correta: o aprendizado descreve o dano **durável** (arquivo numa loja, sessão em outra, troca de volta no próximo login sem nada dito) e o critério descrevia um estado **transitório** que a restauração desfaz.
+
+### O contrato do `PATCH`, medido em `origin/master` da `delivery-api`
+
+A chave é **`restaurant_uuid`**, regra `['required','string','uuid']` (`SwitchActiveRestaurantRequest.php`), e a resposta é `{access_token, restaurant: {uuid,name}, rule, profile|null, permissions}` (`SwitchActiveRestaurantPresenter.php`) — o `restaurant` é **recorte**, o que confirma que reconferir a sessão é obrigatório para recuperar `printer_settings`. O código manda exatamente `restaurant_uuid`, e **está preso por teste**: mutar para `{ uuid }` derruba 2.
+
+### Decisões, com o veredito do review
+
+| Decisão | Veredito |
+|---|---|
+| `reloadSession()` novo, em vez de afrouxar a guarda do `me()` | Correta: mesmo produtor (`whoami`) e mesmo `applySession`, então o estado continua com **uma** forma — a proibição da task era a uma terceira *forma*, não a uma terceira leitora. Afrouxar o `me()` é o que a "Dívida conhecida" proíbe (o laço do `Login`) |
+| A variante `value: T \| null` no `OptionCardGroup` | Correta, é o que a regra manda. Teclado preso: primeiro cartão com `tabIndex=0`, `ArrowDown` entra pelo primeiro e `ArrowUp` pelo último; mutar cada linha derruba 1 teste |
+| A ref `attempted` | Correta, e **mais necessária do que ele argumentou**: o `MessagingProvider` entrega objeto literal novo a cada render, então `fail` muda de identidade e o efeito reexecutava — reaplicação falha → toast → re-render → **`PATCH` repetido**, laço real em produção e invisível no teste (que mocka o messaging com objeto estável) |
+| `restaurants: []` nos mocks de rota | Acomodação legítima: posto **antes** do spread, então nada é sobrescrito, e a cobertura real da RN-07 está no `ProtectedRouteStore.test.tsx`, que usa o `AuthProvider` **de verdade** |
+
+### O que o review consertou
+
+1. **O rename que destrava o Windows.** `storeChoice.ts` e `StoreChoice.tsx` diferem só no caso da primeira letra, e os resolvedores tentam `.ts` antes de `.tsx`. Medido num DrvFs insensível a caso, com o TypeScript deste repo: `TS2613` + `TS1149`, `tsc exit=2`. O `ci.yml` roda `[ubuntu-latest, windows-latest]` e o release do `publish.yml:81` roda em `windows-latest` — o PR abriria vermelho e o build de release quebraria, com o typecheck local em 0.
+2. **A asserção de rota do `reloadSession`**, que faltava: trocá-lo para `/users/me` deixava os **1430 testes verdes**. É literalmente o aprendizado "a rede tem de cobrir cada chamada".
+3. **A asserção da chave `styles.container`** — `className={styles.container}` puro não é pego pelo `expectNoUndefinedClasses`, porque o React omite o atributo; renomear a chave passava calado.
+
+### A RF-12, completada depois do review
+
+O `discardSaved` era produzido e ninguém consumia: o gate voltava a pedir, mas **não apagava** a preferência obsoleta — e loja que sai da lista e depois volta faria a instalação voltar a ela **sozinha**. Agora o gate chama `clear()` uma vez, com ref `discarded`, e falha ao limpar só vai para o `log`.
+
+**Sobre o guard, com honestidade:** mutá-lo **não** derruba teste nenhum. O efeito depende só de `discardUuid` e de `clear`, e `clear` é um `useCallback` estável — o guard não é carregado hoje. O comentário original dizia que o messaging e o `preference` causariam laço, o que é **falso** para este efeito, porque nenhum dos dois está nas suas dependências. O comentário foi corrigido para a razão verdadeira: **a task 05 converte o hook para `createSharedStore`**, e `clear` instável faria `clear()` em laço.
+
+### Verificação
+
+| | Antes (`bf1a8a7`) | Depois |
+|---|---|---|
+| `npm run typecheck` | 0 erros | 0 erros |
+| `npm run lint` | 0 erros, 1 aviso | 0 erros, 1 aviso (o mesmo) |
+| `npm test` | 99 arquivos / 1390 testes | **102 arquivos / 1433 testes** |
+
+Mutações, as principais: `StoreGate` fora do `ProtectedRoute` → **12** vermelhos, inclusive `the shell does NOT mount (RN-07)` e a ordem do `PATCH` antes do `usePrintingOrder` — é a asserção que prende o dano físico; `login()` voltando ao corpo do `POST /login` (a RF-04 inteira) → **5**; ref `attempted` sem efeito → 2, com "got 2 times"; `apply` sem `reloadSession` → 3; guarda `preference.loaded` → 3. Há **um teste por valor** da união `SessionStatus`, e o catch-all do gate cai no lado seguro (a tela de escolha), não no shell.
+
+**Não verificado:** nada em Electron real — cor nos dois temas, contraste do rótulo de 12 px em `--muted` sobre `--bg` (que a regra manda medir), e o `printer_ping`/`printer_exited` no painel.

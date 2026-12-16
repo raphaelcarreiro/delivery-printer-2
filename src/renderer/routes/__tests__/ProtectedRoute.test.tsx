@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
   sessionStatus: 'loading',
   retrySession: vi.fn(),
   restaurant: { uuid: 'r-1', is_open: true },
+  restaurants: [],
   user: { id: 1, name: 'Maria', email: 'maria@example.com' },
   logout: vi.fn(),
 }));

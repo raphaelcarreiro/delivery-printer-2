@@ -62,7 +62,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 | 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | executada |
 | 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | executada |
 | 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | executada |
-| 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | pendente |
+| 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | executada |
 | 06 | O vínculo revogado acende a tela durante a sessão, não só ao reabrir o app | [#140](https://github.com/sgrande-delivery/delivery-printer/issues/140) | [140-revoked-link-midsession.md](./tasks/140-revoked-link-midsession.md) | 02 | executada |
 | 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | pendente |
 
@@ -125,6 +125,28 @@ O `uiPreferences.ts` tinha 10 testes novos sobre arquivo real, e mesmo assim **a
 ### O guard de "ainda montado" num hook de promessa única não tem consequência observável
 
 Medido na task 03: apagar o guard inteiro (`alive`, os dois `if` e o retorno do efeito) deixa os 6 testes do hook **verdes**, e o React 18.3.1 não diz nada. É o mesmo fundo do aprendizado da task 06. O guard fica por ser o padrão do `usePrinterPreferences` e por custar nada — **mas não escreva teste para ele**, porque seria rede vazia.
+
+### Nome de módulo que difere de um componente vizinho só no caso da primeira letra quebra o CI do Windows
+
+Medido no review da task 04, e **não é teoria**: `storeChoice.ts` e `StoreChoice.tsx` no mesmo diretório diferem só na primeira letra, e os resolvedores tentam `.ts` **antes** de `.tsx`. Num filesystem insensível a caso, `import StoreChoice from './StoreChoice'` resolve para o **módulo errado**. O review montou o par num DrvFs (`/mnt/c`, insensível por padrão) e rodou o TypeScript deste repo: `TS2613` + `TS1149`, `tsc exit=2`.
+
+**O `ci.yml` roda a matriz `[ubuntu-latest, windows-latest]` e o job de release do `publish.yml:81` roda em `windows-latest`** — conferido. Então o PR abriria vermelho no Windows e o **build de release quebraria**, com o `npm run typecheck` local saindo 0 o tempo todo. Renomeado para `storeDecision.ts`, que é o precedente da base para módulo puro dentro de pasta de feature (`historyView.ts`, `queueView.ts`, `printerView.ts`).
+
+**Regra para as próximas:** módulo e componente no mesmo diretório não compartilham *stem*. O typecheck desta máquina **não** protege disso.
+
+### Efeito que depende de `preference`, de `fail` ou de qualquer objeto de provider PRECISA de guard por ref
+
+Medido no review da task 04, e é mais grave do que parecia: o `MessagingProvider` entrega um **objeto literal novo a cada render** (`providers/messaging.tsx:59-63`), e o `handleOpen` muda de identidade quando `open` muda. Logo `fail` muda de identidade, o efeito reexecuta, e no `StoreGate` isso significava: reaplicação falha → toast → re-render do provider → efeito de novo → **`PATCH` repetido**. Laço de verdade, em produção, **invisível no teste**, porque o teste mocka o messaging com objeto estável.
+
+A ref `attempted` é o padrão desta base para isso. Mutá-la derruba 2 testes, um com `expected called 1 times, but got 2 times`.
+
+### O `StoreGate` fica montado a sessão inteira — a task 05 PRECISA de `createSharedStore`
+
+O plan dizia que *"o degrau da task 04 vive fora do `AppShell` e desmonta antes de a seção da task 05 existir"*. **Falso:** o `StoreGate` envolve o shell (`return <>{children}</>`), então fica montado.
+
+Consequência concreta, traçada pelo review: a seção "Loja" grava `B`, o gate continua com `A` em memória (porque `useActiveRestaurantPreference` é `useState` local), a lista volta do `reloadSession` com `B` ativa, o gate resolve `{switch, A}` com `attempted` ainda nulo e **dispara um `PATCH` de volta para A**. O PDV voltaria sozinho para a loja antiga.
+
+**Então o "se a 05 precisar, é `createSharedStore`" virou "precisa".** Dois consumidores simultâneos da mesma chave não podem ser `useState` local.
 
 ### Gravar a preferência vem ANTES do `PATCH`, não depois — para a task 05
 

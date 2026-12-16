@@ -95,6 +95,7 @@ describe('AuthProvider session status', () => {
   beforeEach(() => {
     http.get.mockReset();
     http.post.mockReset();
+    vi.mocked(window.electron.setActiveRestaurant).mockClear();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -295,9 +296,13 @@ describe('AuthProvider session status', () => {
     expect(auth.current.sessionStatus).toBe('authenticated');
   });
 
-  it('login authenticates on 200', async () => {
-    http.get.mockRejectedValue(httpError(401));
-    http.post.mockResolvedValue({ data: { data: { user: sessionBody(), restaurant: sessionBody().restaurant } } });
+  it('login resolves the session by /whoami, not by the body of POST /login', async () => {
+    const restaurants = [accountRestaurant('a', true), accountRestaurant('b', false)];
+    http.get.mockRejectedValueOnce(httpError(401)).mockResolvedValueOnce({ data: { ...sessionBody(), restaurants } });
+    // O corpo do POST tem outra forma e nunca traz `restaurants`: é ele que a RF-04 deixou de usar.
+    http.post.mockResolvedValue({
+      data: { data: { user: { id: 99, name: 'Corpo do POST' }, restaurant: { id: 99 } } },
+    });
 
     const auth = renderProvider();
     await settle(auth, 'unauthenticated');
@@ -307,8 +312,149 @@ describe('AuthProvider session status', () => {
     });
 
     expect(http.post).toHaveBeenCalledWith('/login', { email: 'a@b.c', password: 'senha-falsa' });
+    expect(http.get).toHaveBeenNthCalledWith(2, '/whoami');
     expect(auth.current.sessionStatus).toBe('authenticated');
+    expect(auth.current.restaurants).toEqual(restaurants);
     expect(auth.current.restaurant).toEqual(sessionBody().restaurant);
+    expect(auth.current.user.name).toBe('Ana');
+  });
+
+  it.each([
+    ['a 500', httpError(500), 'unreachable'],
+    ['a network error', new AxiosError('Network Error', AxiosError.ERR_NETWORK), 'unreachable'],
+    ['the revoked-link 401', httpError(401, REVOKED), 'store-unlinked'],
+  ] as const)('login followed by a whoami that fails with %s does not open the shell', async (_name, err, status) => {
+    http.get.mockRejectedValueOnce(httpError(401)).mockRejectedValueOnce(err);
+    http.post.mockResolvedValue({ data: { data: { user: sessionBody(), restaurant: sessionBody().restaurant } } });
+
+    const auth = renderProvider();
+    await settle(auth, 'unauthenticated');
+
+    await act(async () => {
+      await auth.current.login('a@b.c', 'senha');
+    });
+
+    expect(auth.current.sessionStatus).toBe(status);
+    expect(auth.current.authenticated).toBe(false);
+    expect(auth.current.restaurant).toBeNull();
+  });
+
+  it('login followed by a whoami 401 rejects, so the operator is told', async () => {
+    http.get.mockRejectedValue(httpError(401));
+    http.post.mockResolvedValue({ data: {} });
+
+    const auth = renderProvider();
+    await settle(auth, 'unauthenticated');
+
+    await act(async () => {
+      await expect(auth.current.login('a@b.c', 'senha')).rejects.toThrow('Não foi possível fazer o login');
+    });
+
+    expect(auth.current.sessionStatus).toBe('unauthenticated');
+  });
+
+  it('login drops the list of the previous account when the whoami fails', async () => {
+    http.get
+      .mockResolvedValueOnce({ data: { ...sessionBody(), restaurants: [accountRestaurant('a', true)] } })
+      .mockRejectedValueOnce(httpError(500));
+    http.post.mockResolvedValue({ data: {} });
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+    expect(auth.current.restaurants).toHaveLength(1);
+
+    await act(async () => {
+      await auth.current.login('outra@b.c', 'senha');
+    });
+
+    expect(auth.current.restaurants).toEqual([]);
+    expect(auth.current.user).toEqual({});
+  });
+
+  it('reloadSession adopts the whoami even when already authenticated', async () => {
+    http.get
+      .mockResolvedValueOnce({ data: { ...sessionBody('Ana'), restaurants: [accountRestaurant('a', true)] } })
+      .mockResolvedValueOnce({ data: { ...sessionBody('Ana'), restaurants: [accountRestaurant('a', false)] } });
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await auth.current.reloadSession();
+    });
+
+    // Asserção por chamada: a terceira leitora da sessão também tem de ser o whoami, senão ela volta
+    // sozinha para a rota com permissão sem nenhum teste cair (RF-01).
+    expect(http.get).toHaveBeenNthCalledWith(2, '/whoami');
+    expect(auth.current.restaurants[0].is_active_view).toBe(false);
+    expect(auth.current.sessionStatus).toBe('authenticated');
+  });
+
+  it('reloadSession sends a failure to the session state instead of rejecting', async () => {
+    http.get.mockResolvedValueOnce({ data: sessionBody() }).mockRejectedValueOnce(httpError(500));
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await auth.current.reloadSession();
+    });
+
+    expect(auth.current.sessionStatus).toBe('unreachable');
+  });
+
+  it('logout clears the saved store choice', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockResolvedValue({});
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await auth.current.logout();
+    });
+
+    expect(window.electron.setActiveRestaurant).toHaveBeenCalledWith(null);
+  });
+
+  it('logout clears the saved store choice on the swallowed revoked-link 401 too', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockRejectedValue(httpError(401, REVOKED));
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await auth.current.logout();
+    });
+
+    expect(window.electron.setActiveRestaurant).toHaveBeenCalledWith(null);
+    expect(auth.current.sessionStatus).toBe('unauthenticated');
+  });
+
+  it('logout still signs out when clearing the saved choice fails', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockResolvedValue({});
+    vi.mocked(window.electron.setActiveRestaurant).mockRejectedValueOnce(new Error('disco cheio'));
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await auth.current.logout();
+    });
+
+    expect(auth.current.sessionStatus).toBe('unauthenticated');
+  });
+
+  it('logout that fails for another reason keeps the saved choice', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockRejectedValue(httpError(500));
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await expect(auth.current.logout()).rejects.toBeInstanceOf(AxiosError);
+    });
+
+    expect(window.electron.setActiveRestaurant).not.toHaveBeenCalled();
   });
 
   it('login with 401 throws the wrong credentials message and does not turn unreachable', async () => {

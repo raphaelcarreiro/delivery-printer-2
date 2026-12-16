@@ -49,6 +49,8 @@ interface AuthContextData {
   sessionStatus: SessionStatus;
   retrySession(): void;
   me(): Promise<void>;
+  // Relê o whoami e adota o resultado mesmo já autenticado; falha vai para o failSession, não rejeita.
+  reloadSession(): Promise<void>;
   user: User;
   restaurant: Restaurant | null;
   restaurants: AccountRestaurant[];
@@ -137,20 +139,40 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     requestSession();
   }, [requestSession]);
 
-  const login = useCallback(async (email: string, password: string): Promise<void> => {
-    try {
-      const response = await api.post('/login', { email, password });
-      setRestaurant(response.data.data.restaurant);
-      setUser(response.data.data.user);
-      setSessionStatus('authenticated');
-    } catch (err) {
-      if (err instanceof AxiosError && err.response?.status === 401) {
-        throw new Error('Usuário ou senha incorretos', { cause: err });
+  // Mesmo produtor e mesma forma de toda sessão: o whoami (RF-04). O corpo do POST /login não traz
+  // `restaurants`, e marcar a sessão com ele deixaria a lista vazia pela sessão inteira.
+  const login = useCallback(
+    async (email: string, password: string): Promise<void> => {
+      try {
+        await api.post('/login', { email, password });
+      } catch (err) {
+        if (err instanceof AxiosError && err.response?.status === 401) {
+          throw new Error('Usuário ou senha incorretos', { cause: err });
+        }
+
+        throw new Error('Não foi possível fazer o login', { cause: err });
       }
 
-      throw new Error('Não foi possível fazer o login', { cause: err });
-    }
-  }, []);
+      // Quem entra não herda a lista da conta anterior se o whoami falhar a seguir.
+      setUser({} as User);
+      setRestaurant(null);
+      setRestaurants([]);
+
+      try {
+        const response = await api.get('/whoami');
+        applySession(response.data);
+      } catch (err) {
+        // O login passou e o servidor parou de responder: abrir o shell aqui o montaria sem a loja
+        // decidida (RN-07, RF-04a).
+        failSession(err);
+
+        if (isSessionRefused(err) && !isLinkRevoked(err)) {
+          throw new Error('Não foi possível fazer o login', { cause: err });
+        }
+      }
+    },
+    [applySession, failSession]
+  );
 
   const checkEmail = useCallback(async (email: string): Promise<User> => {
     try {
@@ -176,6 +198,14 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
     }
 
+    // Nos dois caminhos acima: no 401 engolido está justamente a conta que perdeu a loja (RN-05).
+    // Falhar ao limpar não pode trancar o sair.
+    try {
+      await window.electron.setActiveRestaurant(null);
+    } catch (err) {
+      log.error('clear active restaurant failed', err);
+    }
+
     setSessionStatus('unauthenticated');
     setRestaurant(null);
     setRestaurants([]);
@@ -191,6 +221,15 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       applySession(response.data);
     }
   }, [applySession]);
+
+  const reloadSession = useCallback(async (): Promise<void> => {
+    try {
+      const response = await api.get('/whoami');
+      applySession(response.data);
+    } catch (err) {
+      failSession(err);
+    }
+  }, [applySession, failSession]);
 
   const setRestaurantIsOpen = useCallback((isOpen: boolean) => {
     setRestaurant(state => (state ? { ...state, is_open: isOpen } : null));
@@ -212,6 +251,7 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       sessionStatus,
       retrySession,
       me,
+      reloadSession,
       user,
       restaurant,
       restaurants,
@@ -225,6 +265,7 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       retrySession,
       checkEmail,
       me,
+      reloadSession,
       user,
       restaurant,
       restaurants,

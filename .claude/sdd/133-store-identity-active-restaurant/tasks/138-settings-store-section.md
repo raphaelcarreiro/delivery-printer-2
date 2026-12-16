@@ -65,6 +65,19 @@ Falha em 3: nada é gravado, nada é desconectado permanentemente (reconectar na
 
 O `SocketStore` precisa expor o suficiente para o passo 2; se for preciso método novo, ele entra **no store**, não como acesso ao socket cru pela tela.
 
+### A preferência tem de virar `createSharedStore` — medido na execução da task 04
+
+Acrescentado em 2026-12-16. O plan supunha que o degrau da task 04 desmontaria antes de esta seção existir. **É falso:** o `StoreGate` envolve o shell (`return <>{children}</>`) e **fica montado a sessão inteira**. Logo esta task cria o **segundo** consumidor simultâneo de `useActiveRestaurantPreference`, que é `useState` local.
+
+O rastro concreto, traçado no review da task 04, se nada mudar: esta seção grava `B` → o gate continua com `A` em memória → a lista volta do `reloadSession` com `B` ativa → o gate resolve `{switch, A}` com `attempted` ainda nulo → **dispara um `PATCH` de volta para `A`**. O PDV voltaria sozinho para a loja antiga, que é o sintoma que originou a feature inteira.
+
+**Converter `useActiveRestaurantPreference` para `createSharedStore` faz parte desta task**, e o critério abaixo cobra. Siga o padrão do `SocketStore`/dos stores de módulo já existentes; o `usePrinterPreferences` documenta numa linha a premissa oposta ("uma tela só lê isto"), e esse comentário precisa deixar de valer aqui.
+
+### Dois cuidados que as tasks anteriores já pagaram
+
+- **Efeito que depende de `preference`, de `fail` ou de objeto de provider precisa de guard por ref.** O `MessagingProvider` entrega objeto literal novo a cada render (`providers/messaging.tsx:59-63`), e no `StoreGate` isso produzia `PATCH` em laço — invisível no teste, porque o teste mocka o messaging com objeto estável.
+- **Gravar antes do `PATCH`**, e restaurar a preferência anterior se o `PATCH` falhar, como o `confirm` da task 04 faz. A ordem inversa deixa arquivo e sessão em lojas diferentes, e o próximo login troca de volta sem nada dito.
+
 ## Testes
 
 `src/renderer/components/printer-settings/__tests__/StoreSection.test.tsx` (novo):
@@ -84,6 +97,8 @@ O `SocketStore` precisa expor o suficiente para o passo 2; se for preciso métod
 `src/renderer/components/layout/__tests__/shellSockets.test.tsx` (alterado), que já cobre os sockets do shell: depois da troca, os três stores conectam com o uuid novo. Verificar por mutação que tirar o `disconnect()` **falha** o teste — sem isso o teste passa com o bug, porque `connect()` retorna cedo em silêncio.
 
 ## Critérios de aceitação
+
+- [ ] `useActiveRestaurantPreference` virou `createSharedStore`, e há teste provando que dois consumidores montados ao mesmo tempo veem a mesma escolha depois de um `save`
 
 - [ ] A seção Loja aparece em Configurações, nos dois caminhos da tela
 - [ ] Com um vínculo só, ela é leitura e não oferece troca

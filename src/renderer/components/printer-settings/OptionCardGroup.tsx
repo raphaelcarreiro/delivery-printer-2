@@ -15,8 +15,9 @@ interface OptionCardGroupProps<T extends string> {
   // The visible label, which also names the radiogroup through labelId.
   label: string;
   labelId: string;
-  // The option in force, already resolved by the caller.
-  value: T;
+  // The option in force, already resolved by the caller. null is "nobody chose yet": no card is checked,
+  // and the first one takes the tab stop so the group stays reachable by keyboard.
+  value: T | null;
   // Navigation order is list order.
   options: readonly OptionCard<T>[];
   // NoInfer: without it the callback is an inference site too, T collapses to string, and passing a
@@ -62,7 +63,9 @@ function OptionCardGroup<T extends string>({
     event.preventDefault();
 
     const current = options.findIndex(option => option.value === value);
-    const target = (current + step + options.length) % options.length;
+    // Without a selection an arrow enters the group at the end it points away from.
+    const target =
+      current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length;
 
     onChange(options[target].value);
     groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[target]?.focus();
@@ -84,7 +87,7 @@ function OptionCardGroup<T extends string>({
               type="button"
               role="radio"
               aria-checked={selected}
-              tabIndex={selected ? 0 : -1}
+              tabIndex={selected || (value === null && option === options[0]) ? 0 : -1}
               // The name is explicit because the contents would glue name and description into
               // "OriginalIgual ao que imprime hoje"; the description is announced as one.
               aria-label={option.name}
