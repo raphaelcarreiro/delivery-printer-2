@@ -75,4 +75,19 @@ describe('useActiveRestaurantPreference', () => {
     expect(window.electron.setActiveRestaurant).toHaveBeenCalledWith(null);
     expect(result.current.uuid).toBeNull();
   });
+
+  it('two readers mounted together see the same choice after a save (the gate and the Store section)', async () => {
+    vi.mocked(window.electron.activeRestaurant).mockResolvedValue('uuid-1');
+    const gate = renderHook(() => useActiveRestaurantPreference());
+    const section = renderHook(() => useActiveRestaurantPreference());
+    await waitFor(() => expect(section.result.current.uuid).toBe('uuid-1'));
+
+    await act(async () => {
+      await section.result.current.save('uuid-2');
+    });
+
+    expect(gate.result.current.uuid).toBe('uuid-2');
+    expect(section.result.current.uuid).toBe('uuid-2');
+    expect(window.electron.activeRestaurant).toHaveBeenCalledTimes(1);
+  });
 });

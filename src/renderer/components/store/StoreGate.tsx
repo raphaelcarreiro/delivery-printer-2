@@ -38,7 +38,14 @@ const StoreGate: React.FC<StoreGateProps> = ({ children }) => {
   // useActiveRestaurantPreference para createSharedStore, e `clear` instável faria clear() em laço.
   const discarded = useRef<string | null>(null);
 
-  const resolution = preference.loaded ? resolveStoreChoice(restaurants, preference.uuid) : null;
+  // Durante a troca pela seção "Loja" a preferência aponta para a loja nova e a sessão ainda não: ler isso
+  // como "reaplicar a escolha" dispararia um PATCH em paralelo e trocaria o shell por um carregando,
+  // desmontando a tela que está fazendo a troca. A troca é dona do momento; o gate espera ela acabar.
+  const resolution = !preference.loaded
+    ? null
+    : preference.switching !== null
+      ? ({ kind: 'ready', uuid: null } as const)
+      : resolveStoreChoice(restaurants, preference.uuid);
   const switchUuid = resolution?.kind === 'switch' ? resolution.uuid : null;
   const discardUuid = resolution?.kind === 'choose' && resolution.discardSaved ? preference.uuid : null;
 
@@ -84,6 +91,16 @@ const StoreGate: React.FC<StoreGateProps> = ({ children }) => {
       log.error('discard stale active restaurant failed', err);
     });
   }, [discardUuid, clear]);
+
+  // A troca bem-sucedida não se encerra sozinha: só depois que a sessão mostra a loja nova como ativa a
+  // preferência e a lista concordam, e soltar antes disso mostraria um render com os dois discordando.
+  const { switching, setSwitching } = preference;
+  const activeUuid = restaurants.find(restaurant => restaurant.is_active_view)?.uuid ?? null;
+  useEffect(() => {
+    if (switching !== null && activeUuid === switching) {
+      setSwitching(null);
+    }
+  }, [switching, activeUuid, setSwitching]);
 
   const confirm = useCallback(
     async (uuid: string): Promise<void> => {

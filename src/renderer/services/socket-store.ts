@@ -93,6 +93,19 @@ export class SocketStore {
     return () => this.listeners.delete(listener);
   }
 
+  /**
+   * Emits and waits for the gateway's return value. Resolves with `undefined` when there is no live
+   * connection to ask (nothing to wait for), and rejects when the ack does not arrive in `timeoutMs`,
+   * so a dead socket can never hold the caller.
+   */
+  async emitWithAck<T>(event: string, payload: unknown, timeoutMs: number): Promise<T | undefined> {
+    if (!this.socket || !this.isConnected) {
+      return undefined;
+    }
+
+    return (await this.socket.timeout(timeoutMs).emitWithAck(event, payload)) as T;
+  }
+
   disconnect() {
     this.socket?.disconnect();
     this.socket = null;

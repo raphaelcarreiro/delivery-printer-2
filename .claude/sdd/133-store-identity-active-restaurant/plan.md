@@ -64,7 +64,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 | 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | executada |
 | 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | executada |
 | 06 | O vínculo revogado acende a tela durante a sessão, não só ao reabrir o app | [#140](https://github.com/sgrande-delivery/delivery-printer/issues/140) | [140-revoked-link-midsession.md](./tasks/140-revoked-link-midsession.md) | 02 | executada |
-| 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | pendente |
+| 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | executada |
 
 Status: `a especificar` → `pendente` → `executada` → `shipped`.
 
@@ -125,6 +125,27 @@ O `uiPreferences.ts` tinha 10 testes novos sobre arquivo real, e mesmo assim **a
 ### O guard de "ainda montado" num hook de promessa única não tem consequência observável
 
 Medido na task 03: apagar o guard inteiro (`alive`, os dois `if` e o retorno do efeito) deixa os 6 testes do hook **verdes**, e o React 18.3.1 não diz nada. É o mesmo fundo do aprendizado da task 06. O guard fica por ser o padrão do `usePrinterPreferences` e por custar nada — **mas não escreva teste para ele**, porque seria rede vazia.
+
+### A troca em serviço precisa de um terceiro estado, e as duas caudas são conhecidas — medido na task 05
+
+O `StoreGate` fica montado a sessão inteira, então a seção "Loja" é o segundo escritor da preferência **e** do `PATCH`. **`createSharedStore` sozinho não basta:** sem o `switching` (que guarda o **alvo** da troca, não um booleano — a versão booleana soltava cedo demais, porque preferência A e ativa A coincidem no início) o gate lê `{switch, B}`, dispara o próprio `PATCH` em paralelo e troca o shell por um carregando, **desmontando a seção no meio da sequência**. Medido: mutar o congelamento derruba 2 testes, e o DOM da falha mostra o `StateLayout` no lugar do shell.
+
+Em troca, a soltura depende de a lista do `whoami` marcar o alvo como `is_active_view`, e isso tem **duas caudas medidas**:
+
+- **(a) se nunca marcar, a flag fica presa pela sessão.** A troca vira no-op **silencioso** e a RF-11/RF-12 ficam suspensas — mas o PDV segue imprimindo pela loja da sessão, tela, sockets e sessão concordam, e o operador **consegue tentar de novo** (o `running` não bloqueia). O "para sempre" é só da sessão: o store zera no desmonte do último leitor.
+- **(b) na dupla falha** (`PATCH` falha **e** a restauração do arquivo também), o gate reaplica B, o `PATCH` falha de novo e o shell é **substituído pela tela de escolha**, com os três sockets caindo no desmonte.
+
+**Soltar o `switching` mais cedo (num `finally`) elimina (a) e agrava (b)** — foi medido e descartado. Não soltar quando a restauração falha troca (b) por "o arquivo fica em B sem o operador saber e a troca acontece sozinha num reinício": pior, porque é silenciosa.
+
+### A invariante que nenhuma task documentou: quem pode escrever a loja ativa
+
+Vista só na junção das seis tasks. Hoje há **dois escritores do `PATCH /account/active-restaurant`** (o `StoreGate` reaplicando, e a seção trocando) e **dois escritores do arquivo** (o store compartilhado e o `logout()`, que chama `window.electron.setActiveRestaurant(null)` direto). Os quatro caminhos convergem **porque o `switching` serializa os dois `PATCH`**.
+
+**Escritor novo do `PATCH` entra pelo `useStoreSwitch`, nunca ao lado dele** — trocar pela bandeja, hoje fora do escopo da spec, é o candidato óbvio a violar isso. E se uma task futura mantiver um leitor montado através do logout, o uuid antigo sobrevive em memória, porque esse caminho não passa pelo store.
+
+### Mock de hook de socket esconde a metade "reconecta" — medido na task 05
+
+O teste de integração da seção mocka `useAdminSocket`/`usePrintingOrder`/`usePrintingBoard`, então ele prova a troca e **não** prova a reconexão. A metade "reconecta" da RF-15 ficou **sem asserção nenhuma** até o review escrever o `socketRoomPerSession.test.ts`: sem ela, trocar a dependência do efeito por `[]` deixa **os três sockets no chão depois da troca, em silêncio** — o pior desfecho desta task. Mutação `[restaurant]` → `[]` no `useOrderSocket` derruba 1 teste.
 
 ### Nome de módulo que difere de um componente vizinho só no caso da primeira letra quebra o CI do Windows
 

@@ -5,7 +5,7 @@
 **Tipo:** feature
 **Processo:** renderer
 **Depende de:** 03 (#136); usa o serviço e a decisão da 04 (#137)
-**Status:** pendente
+**Status:** executada
 **Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
@@ -55,13 +55,16 @@ Com o aviso de que os comprovantes que já estão na fila continuam saindo.
 // A ordem é a regra desta task, e cada passo existe por um motivo medido:
 //  1. printer_exited na loja antiga   -> senão o painel fica com impressora fantasma lá (RF-16)
 //  2. disconnect() nos TRÊS stores    -> connect() tem guarda, trocar o uuid sem desconectar não muda sala (RN-06)
-//  3. PATCH account/active-restaurant -> troca a visão da sessão e renova os cookies
-//  4. gravar a escolha                -> senão o próximo login volta para a loja default (RN-01)
+//  3. gravar a escolha                -> ANTES do PATCH: senão sessão e arquivo discordam e o próximo
+//                                        login volta para a loja default, em silêncio (RN-01)
+//  4. PATCH account/active-restaurant -> troca a visão da sessão e renova os cookies
 //  5. reconferir a sessão             -> o PATCH devolve só {uuid, name}; printer_settings vem do whoami
 // Os hooks de socket reconectam sozinhos quando `restaurant` muda.
 ```
 
-Falha em 3: nada é gravado, nada é desconectado permanentemente (reconectar na loja antiga) e a mensagem vai pelo `useMessaging()`. Falha em 4 com 3 já feito: a sessão **está** na loja nova e o arquivo não — avisar que a troca valeu para esta sessão mas não foi lembrada, em vez de fingir sucesso.
+**Corrigido em 2026-12-16:** a lista acima dizia `PATCH` antes de gravar, contradizendo a seção "Gravar antes do `PATCH`" mais abaixo nesta mesma task. Vale **gravar antes**, como a task 04 resolveu o mesmo impasse: o estado ruim durável (arquivo numa loja, sessão em outra, troca de volta no próximo login **sem nada dito**) é pior que o transitório, e a restauração desfaz o transitório.
+
+Falha ao **gravar**: nada é trocado; reconectar na loja antiga e a mensagem vai pelo `useMessaging()`. Falha no **`PATCH`** com a gravação já feita: **restaurar a preferência anterior** (como o `confirm` da task 04), reconectar na loja antiga e avisar — nunca deixar o arquivo apontando para uma loja que a sessão não adotou.
 
 O `SocketStore` precisa expor o suficiente para o passo 2; se for preciso método novo, ele entra **no store**, não como acesso ao socket cru pela tela.
 
@@ -109,3 +112,52 @@ O rastro concreto, traçado no review da task 04, se nada mudar: esta seção gr
 - [ ] A fila durável não é esvaziada pela troca
 - [ ] `npm run typecheck`, `npm test` e `npm run lint` sem erro novo
 - [ ] Conferido no painel: a impressora aparece online na loja nova e **some** da antiga
+
+## Implementação
+
+**Concluída em:** 2026-12-16
+
+### Processos tocados
+
+renderer
+
+### Arquivos criados/alterados
+
+- `src/renderer/services/socket-store.ts` — `emitWithAck(event, payload, timeoutMs)`: resolve `undefined` sem conexão viva, rejeita no timeout
+- `src/renderer/services/socketStores.ts` (novo) — os três `SocketStore` singletons, antes privados dentro de cada hook; `useAdminSocket`/`useOrderSocket`/`useBoardSocket` passam a importá-los
+- `src/renderer/hooks/useActiveRestaurantPreference.ts` — `createSharedStore`; estado ganha `switching: string | null` (a loja alvo da troca em andamento) e `setSwitching`
+- `src/renderer/hooks/useStoreSwitch.ts` (novo) — a sequência inteira
+- `src/renderer/components/store/StoreGate.tsx` — congela a decisão enquanto `switching !== null` e solta quando a lista mostra o alvo como ativo
+- `src/renderer/components/printer-settings/StoreSection.tsx`, `StoreSwitchDialog.tsx` + `.module.css` (novos); `PrinterSettings.tsx` monta a seção nos dois pontos
+- Testes: `useStoreSwitch.test.ts`, `StoreSection.test.tsx` (integração com `AuthProvider` + `ProtectedRoute` reais), `socketStoreEmitWithAck.test.ts`, caso de dois leitores em `useActiveRestaurantPreference.test.ts`; `PrinterSettings.test.tsx` ajustado (mock de `restaurants`; texto "vale só neste computador" agora existe em duas seções)
+
+### Canais IPC / sockets / env
+
+Nenhum canal novo. `printer_exited` emitido no `/admin` com o uuid cru, ack logado se `IGNORED`. Nenhuma variável de ambiente.
+
+### Decisões que tomei por conta própria
+
+- **Premissa errada da task, medida:** gravar antes do `PATCH` faz o `StoreGate` (montado) ler `{switch, B}` e disparar **o próprio PATCH em paralelo** e trocar o shell por um carregando, desmontando a seção no meio da troca. Só `createSharedStore` não resolve; por isso o `switching`. Prendido por teste de integração (mutar o congelamento do gate derruba 2).
+- Duplicação do `RestartDialog` em vez de extrair primitivo: não mexi em componente já testado fora do escopo.
+- Ícone `print` no diálogo: não há ícone novo (a fonte é recorte).
+
+### O que o review acrescentou
+
+1. **A rede de CSS do diálogo e da seção, que não existia.** Medido: renomear `.panel` e `.queue` no `StoreSwitchDialog.module.css` deixava os 1450 testes **verdes** — `className={styles.x}` puro não é pego pelo `expectNoUndefinedClasses`, porque o React omite o atributo (é o mesmo achado da task 04). Idem para `.root`, `.local`, `.current`, `.currentLabel` e `.actions` da seção. Entraram o `StoreSwitchDialog.test.tsx` (no molde do `RestartDialog.test.tsx`: modal nomeado, Esc e véu, nada fecha com `busy`, Tab preso, uma classe por elemento de layout) e asserções de classe na `StoreSection.test.tsx`. Com elas, a mesma mutação derruba 5.
+2. **A reconexão, que era o único passo da RF-15 sem asserção.** `socketRoomPerSession.test.ts` prende o contrato de que os três namespaces conectam com o uuid da loja que a sessão adotou — a metade da troca que nenhum teste cobria, porque a `StoreSection.test.tsx` mocka os hooks de socket. Mutação: dependência `[restaurant]` → `[]` no `useOrderSocket` derruba 1.
+
+### Verificação
+
+- typecheck 0; lint 0 erros, 1 aviso (o `Login.tsx`); testes **107 arquivos / 1457** (o implementador entregou 105/1450; o review acrescentou 2 arquivos e 7 testes, nenhuma mudança de produção).
+- Mutações refeitas no review: `disconnect` do `orderStore` fora → 3; `printer_exited` depois do `disconnect` → 2; congelamento do gate fora → 2; o hook de preferência de volta a `useState` local (com a mesma interface) → **3**, em 3 arquivos, inclusive a integração que prova o `PATCH` de volta para a loja antiga.
+- Não verificado: Electron real, painel (impressora online na loja nova e some da antiga), contraste.
+
+## Pendências que esta task deixa registradas
+
+Nenhuma bloqueia o merge; as três primeiras são candidatas a task própria.
+
+- **`base/Dialog` com prop `busy`.** O `StoreSwitchDialog.module.css` é **idêntico em 81 das 83 linhas** ao do `RestartDialog`, e o focus trap (`FOCUSABLE`, foco/devolução, `handlePanelKeyDown`) foi copiado linha a linha. O próprio `RestartDialog.tsx:16-17` diz que *"a primitive is born when the pattern shows up in two places"* — **este é o segundo lugar**. Não foi extraído aqui porque mexeria num componente do caminho de autoupdate, numa task cujo merge publica.
+- **`StoreSection.tsx` tem dois componentes no mesmo arquivo** (`StoreSwitcher` + `StoreSection`), e é o único arquivo do renderer assim. A separação está **certa** e é funcional — isolar o `StoreSwitcher` é o que cumpre a RN-09 de não ler a preferência com um vínculo só, e há teste provando `activeRestaurant` não chamado. O que diverge da casa é só o arquivo; mover faria importar o CSS do vizinho, o que a regra também não gosta.
+- **As duas caudas do `switching`** (flag presa; dupla falha levando à tela de escolha), registradas nos "Aprendizados" do plan com o que foi medido de cada alternativa.
+- **Reentrância é por instância do hook, não por store:** sair de Configurações durante o "Trocando..." e voltar leva o `running` ref junto, e uma segunda troca pode sobrepor a primeira. Janela de centésimos, e o estado converge no último `reloadSession`. O `attempted` do gate tem a mesma propriedade, já documentada na task 04.
+- `handleConfirm` usa `.then().finally()` sem `.catch()` — pelo contrato o `useStoreSwitch` nunca rejeita; só um `throw` síncrono em `disconnect()` escaparia.
