@@ -5,7 +5,7 @@
 **Tipo:** bug
 **Processo:** renderer
 **Depende de:** (nenhuma)
-**Status:** pendente
+**Status:** executada
 **Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
@@ -123,4 +123,52 @@ function isLinkRevoked(err: unknown): boolean {
 - [ ] A tela tem "Sair" e "Tentar novamente", e não tenta de novo sozinha
 - [ ] Token expirado continua renovando, e 403 continua em "sem conexão"
 - [ ] `npm run typecheck`, `npm test` e `npm run lint` sem erro novo
-- [ ] Em `npm run dev` contra a API de **dev**: desativar o vínculo no banco com o app aberto mostra a tela, e a tela não pisca
+- [ ] Em `npm run dev` contra a API de **dev**: com o vínculo desativado, **reabrir** o app mostra a tela, e ela não pisca. **Corrigido em 2026-12-16:** o critério dizia "com o app aberto", e isso é a **task 06** — enquanto o status é `authenticated` nada relê a sessão, então esta task sozinha não acende a tela no meio da sessão (RF-07a)
+
+## Implementação
+
+Executada em 2026-12-16, na branch `feat/133-store-identity-active-restaurant`.
+
+### Produção
+
+- `src/renderer/providers/auth.tsx` — `'store-unlinked'` na união `SessionStatus`; `isLinkRevoked` (exige `AxiosError` + 401 + `internal_code`); `failSession` em três ramos; e o `logout` tolerante (ver abaixo).
+- `src/renderer/services/apiErrorInterceptor.ts` — `internal_code?: string` **acrescido** ao `ApiResponseError`, e o ramo novo antes do "sessão recusada", que loga e rejeita sem navegar. Os dois `history.push('/login')` antigos **ficaram**: são dívida registrada na regra da interface e tirá-los é task própria.
+- `src/renderer/components/connection/StoreUnlinked.tsx` + `.module.css` (novos) — sem nenhum timer, ao contrário da irmã `NoConnection` (`RETRY_SECONDS = 12`) e pelo motivo oposto.
+- `src/renderer/routes/ProtectedRoute.tsx` — o degrau, entre `unreachable` e `unauthenticated`.
+
+### Testes
+
+`providers/__tests__/auth.test.tsx` (o `httpError` passou a aceitar o corpo), `routes/__tests__/ProtectedRoute.test.tsx`, `components/connection/__tests__/StoreUnlinked.test.tsx` (novo) e `services/__tests__/apiErrorInterceptor.test.ts` (novo). O 403 **com** o `internal_code` de revogado continua em `unreachable` — esse teste prende que a distinção exige o 401, não só o código.
+
+### Premissa errada: o "Sair" não teria saída
+
+O `logout()` fazia `await api.post('/logout')` sem tratamento, e **medido na `delivery-api`**: `/logout` está sob `Route::middleware('admin.jwt.auth')` (`app/Modules/Auth/routes/admin-routes.php:31-34`) → `App\Http\Middleware\Authenticate` (`bootstrap/app.php:65`), onde o `bindActiveRestaurant` roda e lança. Com o vínculo revogado, **sair também responde 401**, e a tela nasceria sem saída.
+
+Corrigido com um `catch` **estreito**, que engole só este 401; qualquer outra falha continua rejeitando, e há teste para os dois. Verificado por mutação: alargar o `catch` derruba exatamente 1 teste. O cookie revogado fica no cliente, o que é inofensivo porque o `POST /login` o sobrescreve.
+
+### Decisões do implementador, com o veredito do review
+
+| Decisão | Veredito |
+|---|---|
+| Ícone `warning` (nem `store` nem `link_off` existem na união `IconName`), badge em `--warn-soft`/`--warn` | Certo. Os dois tokens existem nos dois temas (`app.css:34-35` e `:80-81`); contraste calculado 5,28:1 no claro e 7,54:1 no escuro, acima dos 3:1 de objeto gráfico |
+| "Sair" usa `useLogout()`, não o `logout` cru que a task descrevia | A troca vale e a task estava incompleta: o hook é o mesmo caminho da `Sidebar`, e dá retorno visível por toast — com o `logout` cru, falha por 500 ou rede viraria rejeição não tratada numa tela sem saída |
+| `isLinkRevoked` no provider e leitura direta do `internal_code` no interceptor | Separação de camadas, não duplicação: no interceptor o 401 já está estabelecido e `data` já é `ApiResponseError`. O que se repete é o **literal**, em dois lugares; terceiro consumidor vira constante em `src/shared/` |
+| Tipo do teste por `Parameters<typeof apiErrorInterceptor>[0]` | Aceitável: não alarga a superfície pública do módulo por causa de um teste |
+
+### Verificação
+
+| | Antes (`312670d`) | Depois |
+|---|---|---|
+| `npm run typecheck` | 0 erros | 0 erros |
+| `npm run lint` | 0 erros, 1 aviso | 0 erros, 1 aviso (o mesmo) |
+| `npm test` | 96 arquivos / 1341 testes | **98 arquivos / 1356 testes** |
+
+Mutações refeitas pelo review, uma a uma com a suíte inteira: ramo do interceptor → 1 vermelho; degrau do `ProtectedRoute` → 4 (e `tsc` **ainda 0**, o que derrubou a afirmação do plan); literal do `isLinkRevoked` → 5; `try/catch` do `logout` removido → 2; `catch` alargado → 1; `.badge` renomeado no CSS → 1. **Cada ramo cai sozinho** — não há o buraco da task 01.
+
+### Pendências que esta task deixou registradas
+
+- **RF-07a → task 06.** O estado não acende no meio da sessão; é o item acima.
+- **RN-05 pela metade.** "Sair limpa também a escolha de loja" só é cumprível quando a preferência existir (task 03), e a limpeza terá de cobrir **os dois** caminhos do `logout`, inclusive o do 401 engolido.
+- **A moldura de tela de estado está no limiar de virar primitivo** (`StoreUnlinked` copia `NoConnection`, e o `ErrorBoundary` tem a terceira variação do badge). A task 04 acrescenta a quarta. Candidata a task própria — não se extrai de carona.
+
+**Não verificado:** `npm run dev` contra a API de dev, e o visual nos dois temas em Electron real.

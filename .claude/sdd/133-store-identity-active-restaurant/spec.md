@@ -40,6 +40,7 @@ O PDV passa a ter identidade de loja própria: a sessão é lida do `whoami`; qu
 - **RF-05** — 401 cujo corpo tem `internal_code`/`code` de vínculo revogado deixa de ser tratado como "sessão expirada" e **não** gera `history.push('/login')` no `apiErrorInterceptor`.
 - **RF-06** — Nesse caso o app mostra um estado próprio, na moldura do `StateLayout`, dizendo que a conta não tem mais acesso à loja desta instalação, com ação de **sair** (que limpa a sessão e a escolha de loja salva) e ação de **tentar de novo**.
 - **RF-07** — Esse estado é alcançado tanto pela conferência de sessão quanto por uma requisição qualquer do shell: não há caminho em que o 401 de vínculo revogado termine em tela piscando.
+- **RF-07a** — O estado aparece **durante a sessão**, não só ao reabrir o app. *Medido na task 02:* nada relê a sessão enquanto o status é `authenticated` — `requestSession` só roda na montagem do provider, `me()` só é chamado pelo login e `retrySession` só pelas telas de estado. Sem isto, vínculo revogado com o app aberto no balcão produz **nada impresso e nada dito**, com registro só em `log.error`: a falha silenciosa que esta spec existe para matar. Entregue pela **task 06**.
 
 ### A escolha da loja
 

@@ -7,6 +7,7 @@ import { log } from './log';
 
 type ApiResponseError = {
   code: string;
+  internal_code?: string;
   message: string;
   statusCode: number;
 };
@@ -26,6 +27,14 @@ export async function apiErrorInterceptor(error: AxiosError<ApiResponseError>) {
   }
 
   if (error.response?.data?.code === 'login.invalid_credentials') {
+    return Promise.reject(error);
+  }
+
+  // Vínculo revogado: rejeita sem navegar. Quem mostra o estado é o ProtectedRoute, pelo sessionStatus
+  // que a conferência de sessão resolve — empurrar /login aqui faz o shell e o login se revezarem,
+  // porque o POST /login é público e funciona (RN-04).
+  if (error.response?.data?.internal_code === 'restaurant_link_revoked') {
+    log.warn('restaurant link revoked', { error: describeError(error) });
     return Promise.reject(error);
   }
 

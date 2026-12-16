@@ -6,7 +6,7 @@ import { AccountRestaurant } from 'renderer/types/accountRestaurant';
 import { api } from 'renderer/services/api';
 import { log } from 'renderer/services/log';
 
-export type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'unreachable';
+export type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'unreachable' | 'store-unlinked';
 
 /**
  * Only a 401 is the server stating that the session itself is not valid, and a
@@ -14,7 +14,8 @@ export type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated' | 'u
  * apiErrorInterceptor. A 403 is an authenticated user without permission, and a
  * 404 or a 5xx is the server failing to answer the question at all: treating any
  * of those as "logged out" would send every PDV to a login screen where the same
- * credentials fail the same way (RN-04).
+ * credentials fail the same way (RN-04). Not every 401 is this one: the revoked
+ * link answers 401 too and is taken out by isLinkRevoked before this runs.
  */
 function isSessionRefused(err: unknown): boolean {
   if (!(err instanceof AxiosError)) {
@@ -22,6 +23,19 @@ function isSessionRefused(err: unknown): boolean {
   }
 
   return err.response?.status === 401;
+}
+
+/**
+ * 401 de vínculo revogado é 401 e não é sessão expirada: a credencial está certa, e relogar refaz o
+ * mesmo claim, porque ele nasce da loja default da conta. Mandar para o login produz o laço entre o
+ * shell e o login (RN-04). A distinção é por internal_code: esse 401 não traz `code`.
+ */
+function isLinkRevoked(err: unknown): boolean {
+  return (
+    err instanceof AxiosError &&
+    err.response?.status === 401 &&
+    err.response.data?.internal_code === 'restaurant_link_revoked'
+  );
 }
 
 interface AuthContextData {
@@ -80,6 +94,12 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   const failSession = useCallback((err: unknown): void => {
     log.error('session check failed', err);
+
+    if (isLinkRevoked(err)) {
+      setSessionStatus('store-unlinked');
+      return;
+    }
+
     setSessionStatus(isSessionRefused(err) ? 'unauthenticated' : 'unreachable');
   }, []);
 
@@ -132,7 +152,16 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {
-    await api.post('/logout');
+    try {
+      await api.post('/logout');
+    } catch (err) {
+      // Com o vínculo revogado o /logout também toma 401: sem isto o "Sair" da tela de loja sem acesso
+      // rejeitaria e a conta não teria saída. Qualquer outra falha continua rejeitando.
+      if (!isLinkRevoked(err)) {
+        throw err;
+      }
+    }
+
     setSessionStatus('unauthenticated');
     setRestaurant(null);
     setRestaurants([]);

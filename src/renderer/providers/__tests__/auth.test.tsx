@@ -22,15 +22,18 @@ vi.mock('renderer/hooks/usePrinters', () => ({
 }));
 vi.mock('renderer/providers/messaging', () => ({ useMessaging: () => ({ handleOpen: vi.fn() }) }));
 
-function httpError(status: number): AxiosError {
+function httpError(status: number, data: Record<string, unknown> = {}): AxiosError {
   return new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
     status,
-    data: {},
+    data,
     statusText: '',
     headers: {},
     config: {} as InternalAxiosRequestConfig,
   });
 }
+
+const REVOKED = { internal_code: 'restaurant_link_revoked', error: 'vínculo com a loja revogado' };
+const EXPIRED = { internal_code: 'access_token_expired', code: 'access_token.expired' };
 
 function sessionBody(name = 'Ana') {
   return { id: 1, name, restaurant: { id: 7, name: 'Pizzaria', is_open: true } };
@@ -110,6 +113,29 @@ describe('AuthProvider session status', () => {
     await settle(auth, 'unauthenticated');
 
     expect(auth.current.authenticated).toBe(false);
+  });
+
+  it('becomes store-unlinked, and not unauthenticated, on a 401 restaurant_link_revoked', async () => {
+    http.get.mockRejectedValue(httpError(401, REVOKED));
+
+    const auth = renderProvider();
+    await settle(auth, 'store-unlinked');
+
+    expect(auth.current.authenticated).toBe(false);
+  });
+
+  it('keeps the 401 access_token.expired on the unauthenticated path', async () => {
+    http.get.mockRejectedValue(httpError(401, EXPIRED));
+
+    const auth = renderProvider();
+    await settle(auth, 'unauthenticated');
+  });
+
+  it('does not read a 403 with the revoked internal_code as store-unlinked', async () => {
+    http.get.mockRejectedValue(httpError(403, REVOKED));
+
+    const auth = renderProvider();
+    await settle(auth, 'unreachable');
   });
 
   it.each([500, 502, 403, 404])('becomes unreachable on a %i answer', async code => {
@@ -211,6 +237,34 @@ describe('AuthProvider session status', () => {
     expect(auth.current.user).toEqual({});
   });
 
+  it('logout still clears the session when /logout answers the revoked-link 401', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockRejectedValue(httpError(401, REVOKED));
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await auth.current.logout();
+    });
+
+    expect(auth.current.sessionStatus).toBe('unauthenticated');
+  });
+
+  it('logout rejects and keeps the session on any other failure', async () => {
+    http.get.mockResolvedValue({ data: sessionBody() });
+    http.post.mockRejectedValue(httpError(500));
+
+    const auth = renderProvider();
+    await settle(auth, 'authenticated');
+
+    await act(async () => {
+      await expect(auth.current.logout()).rejects.toBeInstanceOf(AxiosError);
+    });
+
+    expect(auth.current.sessionStatus).toBe('authenticated');
+  });
+
   it('login authenticates on 200', async () => {
     http.get.mockRejectedValue(httpError(401));
     http.post.mockResolvedValue({ data: { data: { user: sessionBody(), restaurant: sessionBody().restaurant } } });
@@ -304,5 +358,36 @@ describe('AuthProvider inside ProtectedRoute', () => {
 
     expect(await screen.findByText('tela de login')).toBeInTheDocument();
     expect(screen.queryByText('Sem conexão com o servidor')).not.toBeInTheDocument();
+  });
+
+  it('shows the store-unlinked screen and never navigates to /login on a revoked-link 401', async () => {
+    http.get.mockRejectedValue(httpError(401, REVOKED));
+
+    renderApp();
+
+    expect(await screen.findByText('Esta conta não tem mais acesso a esta loja')).toBeInTheDocument();
+    expect(screen.queryByText('tela de login')).not.toBeInTheDocument();
+    expect(screen.queryByText('conteúdo protegido')).not.toBeInTheDocument();
+  });
+
+  it('Sair on the store-unlinked screen logs out and lands on /login', async () => {
+    http.get.mockRejectedValue(httpError(401, REVOKED));
+    http.post.mockRejectedValue(httpError(401, REVOKED));
+
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sair' }));
+
+    expect(await screen.findByText('tela de login')).toBeInTheDocument();
+    expect(http.post).toHaveBeenCalledWith('/logout');
+  });
+
+  it('Tentar novamente on the store-unlinked screen asks /whoami again', async () => {
+    http.get.mockRejectedValueOnce(httpError(401, REVOKED)).mockResolvedValueOnce({ data: sessionBody() });
+
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tentar novamente' }));
+
+    expect(await screen.findByText('conteúdo protegido')).toBeInTheDocument();
+    expect(http.get).toHaveBeenCalledTimes(2);
   });
 });

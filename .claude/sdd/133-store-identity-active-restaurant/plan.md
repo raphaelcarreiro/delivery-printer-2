@@ -49,7 +49,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 ## Decisões arquiteturais
 
 - **A lista de lojas vem do `whoami`, não do `GET /account/restaurants`.** Uma requisição a menos no caminho que todo PDV percorre, e um estado a menos para ficar defasado. A rota dedicada fica como recurso da API que este app não precisa.
-- **O estado de vínculo revogado é um valor novo do `SessionStatus`**, não um booleano ao lado. *Por quê:* o `ProtectedRoute` já é uma escada exaustiva sobre essa união, e o `tsconfig.web.json` cobra o caso novo no `switch`/na escada — um booleano paralelo permitiria os dois verdadeiros ao mesmo tempo e não cobraria nada.
+- **O estado de vínculo revogado é um valor novo do `SessionStatus`**, não um booleano ao lado. *Por quê:* dois booleanos paralelos permitiriam os dois verdadeiros ao mesmo tempo, e um estado de sessão é por definição um só. **Correção de 2026-12-16:** a redação anterior justificava isto também dizendo que *"o `tsconfig.web.json` cobra o caso novo na escada"* — e isso foi **medido como falso** na task 02 (ver o aprendizado homônimo). A escada ganha um degrau por estado porque o teste cobra, não porque o compilador cobre.
 - **A escolha da loja é uma chave do `ui-preferences.json`, não um arquivo novo.** O módulo já faz read-modify-write e já tem teste; arquivo novo duplicaria o padrão de leitura tolerante por nada. Guarda o `uuid`, não o `id`: é o `uuid` que o socket e o `PATCH` usam.
 - **A etapa de escolha vive fora do `AppShell`, na moldura do `StateLayout`.** É a consequência direta da RN-07: o shell é o dono dos hooks de impressão, e ele não pode montar antes de a loja estar decidida. Isso também dispensa rota nova — a escolha é um degrau do `ProtectedRoute`, como o carregando e o sem conexão.
 - **A seção "Loja" não entra na barra de alterações não salvas** do `PrinterSettingsForm`, igual à "Aparência": ela não vai para o `PUT /printerSettings` e aplica na hora, depois da confirmação.
@@ -60,7 +60,7 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 | # | Task | Issue | Arquivo | Depende de | Status |
 |---|------|-------|---------|------------|--------|
 | 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | executada |
-| 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | pendente |
+| 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | executada |
 | 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | pendente |
 | 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | pendente |
 | 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | pendente |
@@ -114,6 +114,20 @@ Logo: depois de sair e entrar, `restaurants` fica `[]` pela sessão inteira, e *
 O mesmo buraco tem um segundo efeito, menor e já endereçado pela mesma correção: o `logout()` limpa `restaurants`, mas o `login()` não. No caminho em que o `apiErrorInterceptor` empurra `/login` sem o provider sair de `authenticated`, logar com **outra** conta herdaria a lista da anterior.
 
 **Duas formas de sessão alimentando o mesmo estado é a causa raiz.** A correção da task 04 é fazer o login resolver pelo `whoami` como todo o resto, e não acrescentar um terceiro caminho.
+
+### O vínculo revogado tranca até o `/logout` — medido na `delivery-api`
+
+`POST /logout` está dentro de `Route::middleware('admin.jwt.auth')` (`app/Modules/Auth/routes/admin-routes.php:31-34`), e o alias é o `App\Http\Middleware\Authenticate` (`bootstrap/app.php:65`) — onde o `bindActiveRestaurant` roda e lança. Com o vínculo revogado, **sair também responde 401**, e o `logout()` do provider rejeitava sem tratamento: a tela da task 02 nasceria sem saída.
+
+A task 02 resolveu com um `catch` **estreito**, que engole só este 401 e rejeita qualquer outra falha (preso por teste). O cookie revogado fica no cliente, o que é inofensivo porque o `POST /login` o sobrescreve.
+
+**Para a task 03 em diante:** quando a preferência de loja existir, a RN-05 manda o `logout` limpá-la — e a limpeza tem de cobrir **os dois** caminhos do `logout`, inclusive o do 401 engolido.
+
+### A escada do `ProtectedRoute` não é exaustiva para o compilador — medido na task 02
+
+O plan afirmava que o typecheck cobraria degrau faltante. **É falso.** Medido removendo o degrau `store-unlinked`: `npm run typecheck` sai **0**, e o que cai são 4 testes. O último `return` da escada é um **catch-all** para o `AppShell`, então valor novo na união `SessionStatus` sem degrau próprio **monta o shell em silêncio** — que é exatamente o caso de dano físico da RN-07: o PDV imprimindo pela loja errada sem nada na tela.
+
+**Consequência para as próximas tasks:** valor novo na união exige **um teste por valor**, e a união é a única coisa que lembra o próximo a olhar. Não confie no `tsc` aqui — a mesma lição do CLAUDE.md sobre o guard de fronteira só existir numa direção.
 
 ### A rede de teste tem de cobrir cada chamada, não a rota "em geral"
 
