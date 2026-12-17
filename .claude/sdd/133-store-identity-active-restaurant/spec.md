@@ -1,6 +1,6 @@
 # Spec — Identidade de loja do PDV sob a multiloja da API
 
-**Status:** rascunho
+**Status:** entregue
 **Criada em:** 2026-12-16
 **Escopo:** renderer + main (preferência por instalação)
 **Issue:** [#133](https://github.com/sgrande-delivery/delivery-printer/issues/133)

@@ -59,12 +59,12 @@ O 401 de vínculo revogado, medido em `bootstrap/app.php:161-171`:
 
 | # | Task | Issue | Arquivo | Depende de | Status |
 |---|------|-------|---------|------------|--------|
-| 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | executada |
-| 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | executada |
-| 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | executada |
-| 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | executada |
-| 06 | O vínculo revogado acende a tela durante a sessão, não só ao reabrir o app | [#140](https://github.com/sgrande-delivery/delivery-printer/issues/140) | [140-revoked-link-midsession.md](./tasks/140-revoked-link-midsession.md) | 02 | executada |
-| 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | executada |
+| 01 | A sessão passa a ler o `whoami`, e as lojas da conta entram no provider | [#134](https://github.com/sgrande-delivery/delivery-printer/issues/134) | [134-session-reads-whoami.md](./tasks/134-session-reads-whoami.md) | — | shipped |
+| 02 | Vínculo revogado vira estado legível, em vez de laço de login | [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) | [135-revoked-link-state.md](./tasks/135-revoked-link-state.md) | — | shipped |
+| 03 | A loja escolhida como preferência desta instalação | [#136](https://github.com/sgrande-delivery/delivery-printer/issues/136) | [136-store-preference-userdata.md](./tasks/136-store-preference-userdata.md) | — | shipped |
+| 04 | A etapa de escolha da loja no login, quando a conta tem mais de uma | [#137](https://github.com/sgrande-delivery/delivery-printer/issues/137) | [137-login-store-step.md](./tasks/137-login-store-step.md) | 01, 03 | shipped |
+| 06 | O vínculo revogado acende a tela durante a sessão, não só ao reabrir o app | [#140](https://github.com/sgrande-delivery/delivery-printer/issues/140) | [140-revoked-link-midsession.md](./tasks/140-revoked-link-midsession.md) | 02 | shipped |
+| 05 | A seção "Loja" em Configurações troca a loja ativa e reconecta os sockets | [#138](https://github.com/sgrande-delivery/delivery-printer/issues/138) | [138-settings-store-section.md](./tasks/138-settings-store-section.md) | 03 | shipped |
 
 Status: `a especificar` → `pendente` → `executada` → `shipped`.
 

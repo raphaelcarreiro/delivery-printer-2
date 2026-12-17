@@ -5,7 +5,7 @@
 **Tipo:** bug
 **Processo:** renderer
 **Depende de:** [#135](https://github.com/sgrande-delivery/delivery-printer/issues/135) (executada)
-**Status:** executada
+**Status:** shipped
 **Branch:** `feat/133-store-identity-active-restaurant`, cortada de `origin/docs/133-store-identity-active-restaurant` em 2026-12-16
 
 ## Objetivo
