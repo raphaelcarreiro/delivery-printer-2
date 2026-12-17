@@ -1,0 +1,140 @@
+# Plan — Imprimir o cupom fiscal (NFC-e) no PDV
+
+**Spec:** [spec.md](./spec.md)
+**Issue da feature:** [#142](https://github.com/sgrande-delivery/delivery-printer/issues/142)
+**Branch de trabalho:** `feat/142-printing-fiscal-receipt`: uma por spec, com todas as tasks em sequência, um commit por task e um PR no fim. O `/execute` completa com a base e a data
+
+## Abordagem técnica
+
+Tudo acontece no **renderer**. Não há canal IPC novo, não há mudança no main além do tipo que a fila valida, e
+não há nada de empacotamento — exceto pela task do ícone, que troca um binário de fonte.
+
+A frente é a **quarta cópia de um molde que já existe três vezes**. O par mais próximo é o do pedido, e não o
+da mesa: medido no `delivery-socket-api`, o `ReceiptGateway` estende o `Gateway` base e **não sobrescreve
+`handleConnection`** — exatamente como o `OrderGateway`; o `BoardGateway` sobrescreve, porque também entra em
+sala de sessão de mesa. Então o aperto de mão e a sala do namespace `receipt` são idênticos aos do `/order`.
+
+| Peça | Onde | O que faz pelo cupom |
+|---|---|---|
+| `PRINT_JOB_KINDS` | `src/shared/printQueue.ts:8-19` | o tipo novo; o main valida contra **esta** lista, não contra uma cópia |
+| `RECEIPT_KINDS` | `src/renderer/helpers/receiptKind.ts:6-16` | `Record<PrintJobKind, …>`, então o `tsc` **cobra** o rótulo do tipo novo |
+| `SocketStore` | `src/renderer/services/socket-store.ts:30` | `connect(uuid)` manda o uuid no `auth` do aperto de mão; `if (this.socket) return` é por que trocar de loja exige `disconnect()` |
+| `socketStores.ts` | `src/renderer/services/socketStores.ts` | onde o quarto singleton nasce, ao lado de `adminStore`, `orderStore`, `boardStore` |
+| `useOrderSocket` | `src/renderer/hooks/useOrderSocket.ts` | **o molde do hook de socket**, por causa do `handleConnection` idêntico |
+| `usePrintingBoard` | `src/renderer/hooks/usePrintingBoard.ts` | **o molde do hook de impressão**: busca, `enqueueReceipts`, aviso e `off` no cleanup |
+| `enqueueReceipts` | `src/renderer/services/printQueue.ts:18` | entrega a resposta inteira numa chamada; sem `orderUuid`, como os documentos de mesa |
+| `buildPrintFailureNotice` | `src/renderer/helpers/printFailure.ts:38` | o aviso; o motivo é o parâmetro, e é aí que entram os textos da RF-07 e RF-08 |
+| `AppShell` | `src/renderer/components/layout/AppShell.tsx:25-29` | o dono único dos hooks de impressão (RN-08) |
+| `useStoreSwitch` | `src/renderer/hooks/useStoreSwitch.ts` | desconecta os stores na troca de loja; o quarto entra na lista (RF-09) |
+
+### O contrato, medido nos dois repos vizinhos
+
+**Socket** — `delivery-socket-api`, `origin/master`. `ReceiptGateway::print` roteia por `payload.type`: `nfce`
+emite `print_nfce_receipt`, o resto emite `print_sat_receipt`. Namespace `receipt`
+(`NAMESPACES.RECEIPT`), sala `restaurant:<uuid>` (`restaurantRoom`). O payload **não carrega o documento**:
+
+```json
+{
+  "receipt_id": "<uuid do cupom, char(36)>",
+  "type": "nfce",
+  "sequence": 1234,
+  "restaurant_id": 148,
+  "restaurant_uuid": "<uuid da loja>"
+}
+```
+
+**HTTP** — `delivery-api`, `origin/master`, `app/Modules/Receipt/routes/admin-routes.php:58`:
+
+| Método | Path | Response |
+|---|---|---|
+| `GET` | `/api/admin/receipts/{id}/print-content` | `200` `[{content: string, copies: int, device_name: string\|null}]` |
+
+Na prática a API devolve **sempre um item**, com `copies: 1` e `device_name: null` fixos
+(`GetFiscalReceiptPrintContentUseCase::execute`). O app não depende disso: trata a resposta como lista, como
+faz com o pedido, que pode trazer uma via por impressora.
+
+Erros que esta spec traduz:
+
+| Status | `internal_code` | Quando |
+|---|---|---|
+| `403` | — | a conta não tem nenhuma das 7 chaves `fiscal.*` (51 contas ativas) |
+| `404` | — | id inexistente, cupom de outra loja, ou XML autorizado ausente no bucket |
+| `400` | — | histórico corrente não é `authorized` |
+| `422` | `fiscal_document_model_not_supported` | série SAT |
+| `422` | `fiscal_document_xml_unreadable` | XML presente e ilegível |
+
+O `internal_code` já é lido pelo `ApiResponseError` (`src/renderer/services/apiErrorInterceptor.ts`, campo
+acrescentado pela spec 133) — então distinguir os dois 422 não exige tipo novo.
+
+## Decisões arquiteturais
+
+- **O molde é o `/order`, não o `/board`.** Vem da medição do `handleConnection`: o `ReceiptGateway` herda o do
+  `Gateway` base, igual ao `OrderGateway`. Copiar do `useBoardSocket` funcionaria, mas o `BoardGateway`
+  sobrescreve o handshake, e copiar do caso que tem exceção é como se herda exceção que não se precisa.
+- **O tipo e o ícone são tasks separadas** (decisão pendente 1 da spec). A união de `IconName` é a **mesma
+  lista** do recorte da fonte embarcada, e ícone que não está no recorte não renderiza — o `fonts/README.md`
+  chama isso de "a armadilha". Então o cupom nasce com um ícone que já existe e ganha o próprio depois: erro de
+  recorte de fonte atrasaria o papel, que é o que a frente existe para entregar.
+- **Sem `orderUuid` no enfileiramento**, como os documentos de mesa. Não há `PATCH /printed` de cupom nem
+  varredura que o recupere, então não há o que deduplicar — e a dedupe por pedido + tipo pediria um pedido que
+  o cupom pode não ter (cupom nasce de pedido **ou** de sessão de mesa).
+- **Os textos de falha moram no `printFailure.ts`**, junto de `SERVER_FETCH_REASON`, e não soltos no hook. É lá
+  que o vocabulário de falha desta base está centralizado, e é o arquivo que o review olha quando pergunta "o
+  operador consegue agir com isso?".
+- **O hook não lê `type` do payload para decidir.** A API só publica `nfce` por este caminho (SAT lança antes), e
+  o namespace já separou o evento. Ramificar por `type` dentro do hook criaria um ramo que nenhum teste de
+  produção exercita.
+
+## Tasks
+
+| # | Task | Issue | Arquivo | Depende de | Status |
+|---|------|-------|---------|------------|--------|
+| 01 | O tipo do cupom fiscal na fila e nos rótulos | [#143](https://github.com/sgrande-delivery/delivery-printer/issues/143) | [143-fiscal-receipt-kind.md](./tasks/143-fiscal-receipt-kind.md) | — | pendente |
+| 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | pendente |
+| 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | pendente |
+| 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | pendente |
+| 05 | Ícone próprio do cupom fiscal, com o recorte da fonte regerado | [#147](https://github.com/sgrande-delivery/delivery-printer/issues/147) | [147-fiscal-receipt-icon.md](./tasks/147-fiscal-receipt-icon.md) | 01 | pendente |
+
+Status: `a especificar` → `pendente` → `executada` → `shipped`.
+
+## Ordem de execução
+
+`01 → 02 → 03 → 04 → 05`.
+
+A 01 vem primeiro porque o `RECEIPT_KINDS` é `Record<PrintJobKind, …>`: acrescentar o tipo **sem** o rótulo não
+compila, então as duas metades são uma task só, e todas as outras dependem do tipo existir. A 02 é só conexão,
+e pode ser verificada sozinha (o store conecta, entra na sala, desconecta no desmonte) sem nada imprimir. A 03
+liga as duas pontas e é a que faz papel sair. A 04 vem **depois** da 03 de propósito: o aviso honesto só é
+testável quando existe um caminho que falha. A 05 fica por último porque troca um binário de fonte e não
+bloqueia nada — se der errado, o cupom já está saindo com o ícone emprestado.
+
+## Dependências de outros repos
+
+- **`delivery-api` — nada a esperar.** A spec [#2107](https://github.com/sgrande-delivery/delivery-api/issues/2107)
+  está concluída na `master` de lá, e a rota foi conferida **viva em produção**, com as 7 chaves vinculadas. O
+  contrato acima é o de lá, copiado da seção "Contrato HTTP" do plan deles.
+- **`delivery-api` — issue nova a abrir:** `device_name` volta `null` fixo, enquanto 8 das 11 lojas fiscais têm
+  `nfce_settings.printer_name` preenchido. Nessas lojas o cupom sai na impressora **padrão** do Windows, que
+  pode não ser a fiscal. A API tem a chave em mãos ao montar a resposta; o conserto é de uma linha lá e não tem
+  nada que fazer aqui, porque a fila já respeita o `device_name` que vier.
+- **`delivery-socket-api` — nada a fazer.** `ReceiptGateway::print` já emite, e o handshake é o mesmo dos
+  outros três namespaces.
+- **`delivery-admin` — nada a fazer.** O painel já chama `POST /receipts/{id}/print`. O botão passa a funcionar
+  sem uma linha de front.
+
+**Ordem de deploy:** esta frente pode subir sozinha e é a última peça — as outras três pontas já estão no ar.
+Até ela chegar aos PDVs o comportamento é o de hoje, sem regressão: a rota existe, responde, e o cupom não sai.
+E a atualização chega em cada PDV **quando o operador fechar o app pela bandeja**, o que pode levar dias.
+
+## Verificação da entrega
+
+Além de `npm run typecheck`, `npm run lint` e `npm test`:
+
+- **`npm run dev` contra a API de dev** — nunca a real: o `printer_ping` registraria a máquina como impressora
+  do restaurante em produção. Com um cupom autorizado, apertar "Imprimir" no painel e ver o papel sair.
+- **O 403 precisa ser visto**, e é o achado que motivou a RF-07: logar com conta de perfil sem nenhuma chave
+  `fiscal.*` e conferir que a tela diz permissão, não conexão.
+- **A troca de loja** (spec 133) com o namespace novo no ar: trocar e confirmar que o cupom da loja anterior
+  não chega mais.
+- **A task 05 troca um binário de fonte:** conferir com `file` que o arquivo é _Web Open Font Format (Version 2)_
+  e que o tamanho ficou na ordem de 20–25 kB, e ver o ícone **renderizado**, não o nome em texto.
