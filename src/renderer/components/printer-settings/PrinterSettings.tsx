@@ -5,6 +5,7 @@ import { hasKnownSettings } from 'renderer/services/printerSettings';
 import { log } from 'renderer/services/log';
 import PrintersNotice from 'renderer/components/printers/PrintersNotice';
 import AppearanceSection from './AppearanceSection';
+import StoreSection from './StoreSection';
 import PrinterSettingsForm from './PrinterSettingsForm';
 import styles from './PrinterSettings.module.css';
 
@@ -39,6 +40,7 @@ const PrinterSettings: React.FC = () => {
           text="As configurações deste restaurante não vieram completas, e salvar agora poderia apagar as que já existem. Nada foi alterado. Feche e abra o aplicativo; se continuar, avise o suporte."
         />
         <AppearanceSection />
+        <StoreSection />
       </div>
     );
   }
@@ -46,6 +48,7 @@ const PrinterSettings: React.FC = () => {
   return (
     <PrinterSettingsForm settings={settings} onSaved={adopt}>
       <AppearanceSection />
+      <StoreSection />
     </PrinterSettingsForm>
   );
 };

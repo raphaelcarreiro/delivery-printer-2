@@ -1,8 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAuth } from 'renderer/providers/auth';
-import { SocketStore } from 'renderer/services/socket-store';
-
-const store = new SocketStore('admin');
+import { adminStore as store } from 'renderer/services/socketStores';
 
 export function useAdminSocket() {
   const { restaurant } = useAuth();

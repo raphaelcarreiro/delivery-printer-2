@@ -1,8 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useAuth } from 'renderer/providers/auth';
-import { SocketStore } from 'renderer/services/socket-store';
-
-const store = new SocketStore('board');
+import { boardStore as store } from 'renderer/services/socketStores';
 
 export function useBoardSocket() {
   const { restaurant } = useAuth();

@@ -49,7 +49,7 @@ vi.mock('renderer/providers/auth', async () => {
     useAuth: () => {
       const restaurant = useSyncExternalStore(auth.subscribe, () => auth.restaurant);
 
-      return { restaurant, setPrinterSettings: auth.setPrinterSettings };
+      return { restaurant, restaurants: [], setPrinterSettings: auth.setPrinterSettings };
     },
   };
 });
@@ -128,7 +128,7 @@ describe('PrinterSettings', () => {
 
       await waitFor(() => expect(api.get).toHaveBeenCalled());
       expect(api.get).toHaveBeenCalledTimes(1);
-      expect(api.get).toHaveBeenCalledWith('/users/me');
+      expect(api.get).toHaveBeenCalledWith('/whoami');
       expect(api.get).not.toHaveBeenCalledWith('/printerSettings');
     });
 
@@ -184,7 +184,7 @@ describe('PrinterSettings', () => {
       expect(screen.getByText('Não foi possível ler as configurações de impressão')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
       expect(screen.queryByRole('group', { name: 'Tamanho da fonte' })).not.toBeInTheDocument();
-      expect(screen.getByText(/vale só neste computador/i)).toBeInTheDocument();
+      expect(within(appearanceSection()).getByText(/vale só neste computador/i)).toBeInTheDocument();
       expect(api.put).not.toHaveBeenCalled();
       expect(screen.getByRole('heading', { name: 'Aparência' }).closest('section')?.parentElement?.className).toContain(
         screenStyles.fallback
@@ -884,7 +884,7 @@ describe('PrinterSettings', () => {
       renderScreen();
 
       expect(screen.getByRole('heading', { name: 'Aparência' })).toBeInTheDocument();
-      expect(screen.getByText(/vale só neste computador/i)).toBeInTheDocument();
+      expect(within(appearanceSection()).getByText(/vale só neste computador/i)).toBeInTheDocument();
       expect(screen.getByLabelText('Automático (segue o Windows)')).toBeInTheDocument();
       expect(screen.getByLabelText('Claro')).toBeInTheDocument();
       expect(screen.getByLabelText('Escuro')).toBeInTheDocument();
@@ -903,3 +903,14 @@ describe('PrinterSettings', () => {
     });
   });
 });
+
+// The Store section repeats the "local only" line on purpose, so the text alone no longer names one section.
+function appearanceSection(): HTMLElement {
+  const section = screen.getByRole('heading', { name: 'Aparência' }).closest('section');
+
+  if (!section) {
+    throw new Error('Aparência section not found');
+  }
+
+  return section;
+}

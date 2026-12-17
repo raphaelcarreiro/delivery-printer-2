@@ -167,3 +167,33 @@ describe('OptionCardGroup', () => {
     expectNoUndefinedClasses(container);
   });
 });
+
+describe('OptionCardGroup without a selection (value null)', () => {
+  function setupEmpty() {
+    const onChange = vi.fn();
+    render(<OptionCardGroup label="Letra" labelId="letters" value={null} options={OPTIONS} onChange={onChange} />);
+    return onChange;
+  }
+
+  it('checks nothing and gives the first card the tab stop, so the group is reachable', () => {
+    setupEmpty();
+
+    for (const radio of screen.getAllByRole('radio')) {
+      expect(radio).toHaveAttribute('aria-checked', 'false');
+    }
+
+    expect(screen.getByRole('radio', { name: /Alfa/ })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('radio', { name: /Beta/ })).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('enters the group at the first card on ArrowDown and at the last on ArrowUp', () => {
+    const onChange = setupEmpty();
+    const group = screen.getByRole('radiogroup');
+
+    fireEvent.keyDown(group, { key: 'ArrowDown' });
+    expect(onChange).toHaveBeenLastCalledWith('a');
+
+    fireEvent.keyDown(group, { key: 'ArrowUp' });
+    expect(onChange).toHaveBeenLastCalledWith('c');
+  });
+});

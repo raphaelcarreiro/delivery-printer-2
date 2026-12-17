@@ -45,7 +45,7 @@ vi.mock('renderer/services/socket-store', () => ({ SocketStore: fake.FakeSocketS
 const http = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
 vi.mock('renderer/services/api', () => ({ api: http }));
 vi.mock('renderer/providers/auth', () => ({
-  useAuth: () => ({ ...shell.auth, sessionStatus: 'authenticated', authenticated: true }),
+  useAuth: () => ({ restaurants: [], ...shell.auth, sessionStatus: 'authenticated', authenticated: true }),
 }));
 vi.mock('renderer/providers/theme', () => ({ useTheme: () => ({ resolved: 'light' }) }));
 // The real route table, with the screens reduced to a marker: what is under test is where the shell sits.

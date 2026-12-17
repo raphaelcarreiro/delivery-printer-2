@@ -94,6 +94,29 @@ export function writeAutoDownloadUpdates(value: boolean): void {
   writeFields({ autoDownloadUpdates: value });
 }
 
+// O uuid da loja que este computador atende. Ausente é o estado normal de quem nunca escolheu, e de 301 das
+// 302 contas do parque, que têm uma loja só. Guarda o uuid porque é o que o x-restaurant-uuid do socket e o
+// PATCH /account/active-restaurant usam; o id numérico não serve. Sem validar formato: o valor vem da lista
+// que a API devolveu, e quem descarta escolha fora dos vínculos é o renderer.
+export function readActiveRestaurantUuid(): string | null {
+  const value = readStored()?.activeRestaurantUuid;
+
+  if (typeof value === 'string' && value !== '') {
+    return value;
+  }
+
+  if (value !== undefined && value !== null) {
+    logger.warn('preferences: activeRestaurantUuid is not a usable string, ignoring it');
+  }
+
+  return null;
+}
+
+// null apaga a escolha: é o que o logout faz, para a próxima conta não herdar a loja da anterior.
+export function writeActiveRestaurantUuid(uuid: string | null): void {
+  writeFields({ activeRestaurantUuid: uuid });
+}
+
 export function resolve(preference: ThemePreference): ResolvedTheme {
   if (preference === 'system') {
     return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';

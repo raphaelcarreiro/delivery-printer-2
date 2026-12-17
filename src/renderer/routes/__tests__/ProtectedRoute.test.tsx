@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
   sessionStatus: 'loading',
   retrySession: vi.fn(),
   restaurant: { uuid: 'r-1', is_open: true },
+  restaurants: [],
   user: { id: 1, name: 'Maria', email: 'maria@example.com' },
   logout: vi.fn(),
 }));
@@ -42,7 +43,10 @@ function renderRoute(status: SessionStatus) {
 }
 
 describe('ProtectedRoute', () => {
-  beforeEach(() => auth.retrySession.mockClear());
+  beforeEach(() => {
+    auth.retrySession.mockClear();
+    auth.logout.mockReset().mockResolvedValue(undefined);
+  });
 
   it('redirects to /login when the session was refused', () => {
     renderRoute('unauthenticated');
@@ -60,6 +64,20 @@ describe('ProtectedRoute', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
     expect(auth.retrySession).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the store-unlinked screen without redirecting to /login', () => {
+    renderRoute('store-unlinked');
+
+    expect(screen.getByText('Esta conta não tem mais acesso a esta loja')).toBeInTheDocument();
+    expect(screen.queryByText('tela de login')).not.toBeInTheDocument();
+    expect(screen.queryByText('conteúdo protegido')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(auth.retrySession).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sair' }));
+    expect(auth.logout).toHaveBeenCalledTimes(1);
   });
 
   it('shows the loading state while the session is being checked', () => {

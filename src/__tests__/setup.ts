@@ -57,6 +57,9 @@ Object.defineProperty(window, 'electron', {
     // accepted, which is a value the real channel never resolves to.
     uiSidebarWidth: vi.fn().mockResolvedValue(SIDEBAR_DEFAULT_WIDTH),
     setUiSidebarWidth: vi.fn().mockImplementation((width: number) => Promise.resolve(clampSidebarWidth(width))),
+    // null é o estado de quem nunca escolheu loja, e mantém os testes existentes no caminho de hoje.
+    activeRestaurant: vi.fn().mockResolvedValue(null),
+    setActiveRestaurant: vi.fn().mockResolvedValue(undefined),
     // O que está em vigor nesta máquina; vazio por default, e cada teste diz o que o cache tem.
     printerPreferences: vi.fn().mockResolvedValue({}),
     // Replaces the whole map, like the main process (spec 109, RN-02), and drops the entry it cannot vouch
