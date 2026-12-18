@@ -4,7 +4,7 @@ import { api } from 'renderer/services/api';
 import { log } from 'renderer/services/log';
 import { useMessaging } from 'renderer/providers/messaging';
 import { enqueueReceipts, ReceiptResponse } from 'renderer/services/printQueue';
-import { buildPrintFailureNotice, SERVER_FETCH_REASON } from 'renderer/helpers/printFailure';
+import { buildPrintFailureNotice, fiscalFetchReason, SERVER_FETCH_REASON } from 'renderer/helpers/printFailure';
 import { useReceiptSocket } from './useReceiptSocket';
 
 const QUEUE_REASON = 'não foi possível guardar o cupom na fila de impressão';
@@ -47,7 +47,11 @@ export function usePrintingReceipt(): void {
     } catch (err) {
       log.error('fiscal receipt print failed before reaching the queue', err, { receiptId: request.receipt_id });
 
-      const notice = buildPrintFailureNotice(label, null, reason);
+      const notice = buildPrintFailureNotice(
+        label,
+        null,
+        reason === SERVER_FETCH_REASON ? fiscalFetchReason(err) : reason
+      );
       handleOpenRef.current(notice.body);
       window.electron.notification(notice).catch((err: unknown) => log.error('notification failed', err));
     }

@@ -92,7 +92,7 @@ acrescentado pela spec 133) — então distinguir os dois 422 não exige tipo no
 | 01 | O tipo do cupom fiscal na fila e nos rótulos | [#143](https://github.com/sgrande-delivery/delivery-printer/issues/143) | [143-fiscal-receipt-kind.md](./tasks/143-fiscal-receipt-kind.md) | — | executada |
 | 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | executada |
 | 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | executada |
-| 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | pendente |
+| 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | executada |
 | 05 | Ícone próprio do cupom fiscal, com o recorte da fonte regerado | [#147](https://github.com/sgrande-delivery/delivery-printer/issues/147) | [147-fiscal-receipt-icon.md](./tasks/147-fiscal-receipt-icon.md) | 01 | pendente |
 
 Status: `a especificar` → `pendente` → `executada` → `shipped`.
@@ -180,3 +180,18 @@ Além de `npm run typecheck`, `npm run lint` e `npm test`:
 - **Este hook de propósito NÃO junta buscas em voo**, ao contrário do `usePrintingOrder` (que junta por um `Map` de
   `uuid:layout`, spec 126). Dois eventos concorrentes do mesmo cupom são duas buscas e dois cupons, e agora há
   teste prendendo isso. Quem "otimizar" com um `Set` de id em voo derruba esse teste — é a RN-02 funcionando.
+- **A lição da RN-04 vale para os outros três fetches, e eles ficaram fora por escopo.** 403 na busca de
+  comprovante de **pedido** (`usePrintingOrder.ts:147`) e de **mesa** (`usePrintingBoard.ts:47`/`:68`) continua
+  dizendo "não foi possível obter o comprovante do servidor" — a mesma tradução que a spec 133 pagou caro para
+  aprender, nas mesmas rotas `/api/admin/*` com permissão por perfil. Um `fetchReason(err)` genérico com o ramo de
+  403 serviria aos quatro. **Candidato a spec própria**, porque mudaria texto visível de três fluxos.
+- **O corpo de erro da API está descrito em três lugares** (`apiErrorInterceptor.ts:9-14`, `apiMessage.ts:17-21` e
+  agora `printFailure.ts:32`), cada um com o pedaço de que precisa. O lugar durável é `src/shared/`, ao lado do
+  `shared/restaurantLink.ts` — chore futuro, não desta spec.
+- **A decisão de etapa no `catch` tem forma mais simples que a usada:** `let fetching = true`, apagado logo após a
+  busca, em vez de comparar com a constante do motivo genérico. O comportamento atual está certo e preso por 6
+  testes, mas o `usePrintingBoard.ts:47`/`:68` carrega o mesmo molde `let reason` e herdará a mesma dúvida quando
+  ganhar motivos próprios.
+- **O `QUEUE_REASON` continua em três cópias, e o recado da task 03 partiu de uma premissa que não se realizou:** a
+  04 não criou a quarta. Quando virar chore, a saída que centraliza **sem** mudar um caractere do que o operador lê
+  é exportar duas constantes do `printFailure.ts` (uma de comprovante, uma de cupom), não parametrizar uma.

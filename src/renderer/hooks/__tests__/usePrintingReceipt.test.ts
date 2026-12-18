@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FiscalReceiptPrintRequest } from 'renderer/types/receiptPrint';
 import { usePrintingReceipt } from '../usePrintingReceipt';
@@ -25,6 +26,12 @@ vi.mock('renderer/services/api', () => ({ api: { get: mocks.get } }));
 vi.mock('renderer/services/log', () => ({ log: { error: mocks.logError, warn: vi.fn(), info: vi.fn() } }));
 vi.mock('renderer/providers/messaging', () => ({ useMessaging: () => ({ handleOpen: mocks.handleOpen }) }));
 vi.mock('../useReceiptSocket', () => ({ useReceiptSocket: () => ({ socket: mocks.socket }) }));
+
+function httpError(status: number, data: unknown = {}): AxiosError {
+  const config = { headers: new AxiosHeaders() };
+
+  return new AxiosError('failed', 'ERR_BAD_REQUEST', config, {}, { status, statusText: '', headers: {}, config, data });
+}
 
 const EVENT = 'print_nfce_receipt';
 
@@ -107,6 +114,53 @@ describe('usePrintingReceipt', () => {
     expect(mocks.handleOpen.mock.calls[0][0]).toContain('cupom fiscal 1234');
     expect(window.electron.notification).toHaveBeenCalledTimes(1);
     expect(mocks.logError).toHaveBeenCalledWith(expect.any(String), expect.anything(), { receiptId: 'c-1' });
+  });
+
+  describe('when the fetch is refused', () => {
+    async function failWith(err: unknown): Promise<string> {
+      mocks.get.mockRejectedValue(err);
+
+      renderHook(() => usePrintingReceipt());
+      await emit();
+
+      expect(mocks.get).toHaveBeenCalledTimes(1);
+      expect(window.electron.enqueue).not.toHaveBeenCalled();
+      expect(mocks.handleOpen).toHaveBeenCalledTimes(1);
+      expect(window.electron.notification).toHaveBeenCalledTimes(1);
+
+      return mocks.handleOpen.mock.calls[0][0];
+    }
+
+    it('403 tells the operator it is a permission matter, not the server', async () => {
+      const body = await failWith(httpError(403));
+
+      expect(body).toContain('permissão');
+      expect(body).toContain('gestor');
+      expect(body).not.toMatch(/servidor|conex/i);
+      expect(body).toContain('cupom fiscal 1234');
+    });
+
+    it('422 model_not_supported says the series is SAT', async () => {
+      const body = await failWith(httpError(422, { internal_code: 'fiscal_document_model_not_supported' }));
+
+      expect(body).toContain('SAT');
+      expect(body).not.toMatch(/servidor/i);
+    });
+
+    it('422 xml_unreadable says the file could not be read', async () => {
+      const body = await failWith(httpError(422, { internal_code: 'fiscal_document_xml_unreadable' }));
+
+      expect(body).toContain('lido');
+      expect(body).not.toMatch(/servidor/i);
+    });
+
+    it('500 keeps the generic notice', async () => {
+      expect(await failWith(httpError(500))).toContain('servidor');
+    });
+
+    it('an error with no response keeps the generic notice', async () => {
+      expect(await failWith(new AxiosError('Network Error', 'ERR_NETWORK'))).toContain('servidor');
+    });
   });
 
   it('says the queue failed, not the fetch, when enqueueing fails', async () => {
