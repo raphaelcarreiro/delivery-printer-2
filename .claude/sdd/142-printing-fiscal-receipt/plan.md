@@ -91,7 +91,7 @@ acrescentado pela spec 133) — então distinguir os dois 422 não exige tipo no
 |---|------|-------|---------|------------|--------|
 | 01 | O tipo do cupom fiscal na fila e nos rótulos | [#143](https://github.com/sgrande-delivery/delivery-printer/issues/143) | [143-fiscal-receipt-kind.md](./tasks/143-fiscal-receipt-kind.md) | — | executada |
 | 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | executada |
-| 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | pendente |
+| 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | executada |
 | 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | pendente |
 | 05 | Ícone próprio do cupom fiscal, com o recorte da fonte regerado | [#147](https://github.com/sgrande-delivery/delivery-printer/issues/147) | [147-fiscal-receipt-icon.md](./tasks/147-fiscal-receipt-icon.md) | 01 | pendente |
 
@@ -171,3 +171,12 @@ Além de `npm run typecheck`, `npm run lint` e `npm test`:
   (`useStoreSwitch` `:87`/`:106` → `reconnect`) ele abriria um socket `/receipt` que ninguém fecha até a próxima
   troca. É inofensivo (sem listener, sem papel) e some na task 03 — registrado porque a unidade de entrega é o PR
   da spec, não o commit.
+- **O aviso mistura "cupom" e "comprovante", e é a task 04 que resolve.** Com o `SERVER_FETCH_REASON`, o operador
+  lê *"Não foi possível imprimir o cupom fiscal 1234: não foi possível obter o comprovante do servidor"*. Correto por
+  contrato, mas o atrito é do vocabulário que a 04 vai mexer.
+- **O motivo de fila já tem três cópias quase iguais** — `usePrintingBoard.ts:18`, `usePrintingOrder.ts:29`
+  ("comprovante") e `usePrintingReceipt.ts:10` ("cupom"). Se a task 04 levar os motivos de 403/422 para o
+  `printFailure.ts`, levar esse junto é o momento barato; depois são quatro.
+- **Este hook de propósito NÃO junta buscas em voo**, ao contrário do `usePrintingOrder` (que junta por um `Map` de
+  `uuid:layout`, spec 126). Dois eventos concorrentes do mesmo cupom são duas buscas e dois cupons, e agora há
+  teste prendendo isso. Quem "otimizar" com um `Set` de id em voo derruba esse teste — é a RN-02 funcionando.

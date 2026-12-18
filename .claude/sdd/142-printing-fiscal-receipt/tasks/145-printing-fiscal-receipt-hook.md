@@ -5,7 +5,7 @@
 **Tipo:** feature
 **Processo:** renderer
 **Depende de:** 01 (#143), 02 (#144)
-**Status:** pendente
+**Status:** executada
 **Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
@@ -97,3 +97,62 @@ socket.
 - [ ] Falha de busca e falha de fila produzem avisos diferentes, e nenhuma enfileira pela metade.
 - [ ] Navegar entre telas não desmonta o listener; sair do shell desmonta.
 - [ ] `npm run typecheck`, `npm run lint` e `npm test` verdes.
+
+## Implementação
+
+**Caminho até a funcionalidade:** não há tela nova. O `AppShell` monta o `usePrintingReceipt` (RN-08), e um
+`print_nfce_receipt` na sala da loja busca `receipts/{receipt_id}/print-content` e enfileira o cupom, que aparece
+como **"Cupom fiscal"** na Fila, no Histórico e na linha "Último comprovante" do Painel. Na falha, o aviso sai pelo
+toast e pela notificação do sistema. **É esta task que faz o papel sair.**
+
+**Arquivos (implementação):**
+
+- `src/renderer/types/receiptPrint.ts` (novo): `FiscalReceiptPrintRequest` com `receipt_id: string` e
+  `sequence?: number`. O comentário do topo registra o payload inteiro do `ReceiptGateway` e diz por que só dois
+  campos são declarados: o `sequence` é prometido e nada o valida (por isso opcional), e o `type` não é lido porque
+  a API só publica `nfce` por este caminho.
+- `src/renderer/hooks/usePrintingReceipt.ts` (novo), no molde do `usePrintingBoard`: chama `useReceiptSocket()`
+  **por dentro** (único leitor do `receiptStore`, porque o `disconnect()` do cleanup não tem contagem de
+  referência), busca, chama `enqueueReceipts(response.data, { kind: 'fiscal-receipt', source: 'event', label })`
+  **sem `orderUuid`**, e tem `socket?.off('print_nfce_receipt')` no cleanup com o efeito dependendo de `socket`.
+  A variável `reason` começa em `SERVER_FETCH_REASON` e vira o motivo de fila depois da busca — é o que faz o aviso
+  dizer em qual das duas etapas falhou.
+- `src/renderer/components/layout/AppShell.tsx`: `usePrintingReceipt();` junto dos outros dois. O `AppShell`
+  **não** chama `useReceiptSocket()` — dois leitores e o desmonte de um derrubaria o socket do outro.
+
+**Testes** (`src/renderer/hooks/__tests__/usePrintingReceipt.test.ts`, novo, 10 casos — 7 da implementação e 3 do
+test-writer, derivados das RN):
+
+- busca uma vez e enfileira com `kind`, `source` e **sem** `orderUuid`; rótulo sem número quando não vem
+  `sequence`; a resposta inteira vira um trabalho por entrada; dois eventos do mesmo cupom dão dois
+  enfileiramentos; falha de busca avisa uma vez e não enfileira; falha de fila diz fila; o `off` no desmonte,
+  **contado por listeners do socket** (nunca por ausência de warning do React — ele não avisa mais, e um teste
+  assim passa sem a proteção);
+- **RN-02, eventos concorrentes:** dois eventos com a primeira busca ainda pendente dão **duas** buscas e **dois**
+  enfileiramentos. É o que prende a diferença deliberada para o `usePrintingOrder`, que junta buscas em voo por um
+  `Map` de `uuid:layout` (spec 126) — este hook **não** junta, de propósito;
+- **RN-06:** `content`, `copies` e `device_name` chegam à fila **como vieram**, inclusive `null`. O caso antigo só
+  usava `copies: 1`, então um `copies` fixo em 1 passava por ele — buraco real, fechado;
+- **RN-09:** montar e re-renderizar não produz busca nenhuma. Limite honesto: que o hook não ouça `connect` é
+  garantido por leitura do código, porque o `useReceiptSocket` está mockado.
+- `components/layout/__tests__/shellSockets.test.tsx`: as três listas de namespace (`:88`, `:105`, `:113`) ganharam
+  `'receipt'`, senão a posse pelo shell ficava não provada para o quarto namespace.
+- **Sete arquivos de teste ganharam `vi.mock('renderer/hooks/usePrintingReceipt')`** — são exatamente os mesmos que
+  já mockavam o `usePrintingBoard` e o `usePrintingOrder`, uma linha cada. O review recusou a alternativa de um
+  helper global: `vi.mock` é içado e exige caminho literal no próprio arquivo, e mockar hook de impressão no
+  `setup.ts` esconderia o hook real de quem o exercita.
+
+**Mutação (verificada):** tirar o `usePrintingReceipt()` do `AppShell` derruba 2 testes do `shellSockets.test.tsx`;
+trocar o nome do evento derruba 7 casos; tirar o `off` do cleanup derruba exatamente o caso da remontagem; juntar
+buscas em voo por um `Set` de `receipt_id` derruba o caso dos eventos concorrentes; `copies` fixo em 1 e
+`device_name ?? 'Padrao'` derrubam o caso da RN-06.
+
+**Contrato conferido nos dois repos vizinhos** (não só na spec), pelo review: o evento
+(`PRINT_NFCE_RECEIPT: 'print_nfce_receipt'`) e o namespace na `origin/master` do `delivery-socket-api`; o payload
+(`PrintReceiptUseCase.php:41-51`), a rota (`admin-routes.php:58`) e a forma da resposta
+(`GetFiscalReceiptPrintContentUseCase.php:50`, com `copies => 1` e `device_name => null` fixos) na `origin/master`
+da `delivery-api`.
+
+**Verificação:** `npm run typecheck` 0 · lint 0 erros e 1 aviso (o de base) · `npm test` 110 arquivos e 1473 testes
+verdes (eram 107/1457 antes da spec). **Papel saindo de verdade não foi verificado** — é `npm run dev` contra a API
+de dev com um cupom autorizado, e só o dev pode fazer.
