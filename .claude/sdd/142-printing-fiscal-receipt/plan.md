@@ -2,7 +2,7 @@
 
 **Spec:** [spec.md](./spec.md)
 **Issue da feature:** [#142](https://github.com/sgrande-delivery/delivery-printer/issues/142)
-**Branch de trabalho:** `feat/142-printing-fiscal-receipt`: uma por spec, com todas as tasks em sequência, um commit por task e um PR no fim. O `/execute` completa com a base e a data
+**Branch de trabalho:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18: uma por spec, com todas as tasks em sequência, um commit por task e um PR no fim
 
 ## Abordagem técnica
 
@@ -89,7 +89,7 @@ acrescentado pela spec 133) — então distinguir os dois 422 não exige tipo no
 
 | # | Task | Issue | Arquivo | Depende de | Status |
 |---|------|-------|---------|------------|--------|
-| 01 | O tipo do cupom fiscal na fila e nos rótulos | [#143](https://github.com/sgrande-delivery/delivery-printer/issues/143) | [143-fiscal-receipt-kind.md](./tasks/143-fiscal-receipt-kind.md) | — | pendente |
+| 01 | O tipo do cupom fiscal na fila e nos rótulos | [#143](https://github.com/sgrande-delivery/delivery-printer/issues/143) | [143-fiscal-receipt-kind.md](./tasks/143-fiscal-receipt-kind.md) | — | executada |
 | 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | pendente |
 | 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | pendente |
 | 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | pendente |
@@ -138,3 +138,23 @@ Além de `npm run typecheck`, `npm run lint` e `npm test`:
   não chega mais.
 - **A task 05 troca um binário de fonte:** conferir com `file` que o arquivo é _Web Open Font Format (Version 2)_
   e que o tamanho ficou na ordem de 20–25 kB, e ver o ícone **renderizado**, não o nome em texto.
+
+## Aprendizados que valem para as próximas tasks
+
+- **A Fila não sai coberta "de graça", e a task 01 previu errado.** O `queueView.test.ts:155` tem o mapa
+  `RECEIPT_KINDS` **inteiro escrito à mão** num `toEqual`, e ele quebra a cada tipo novo. Isso é o desenho certo,
+  não teste ruim: é o único ponto da suíte que prende o texto pt-BR do rótulo e o nome do ícone de cada tipo, e
+  derivá-lo do mapa viraria `expect(X).toEqual(X)`. **Consequência direta para a task 05:** trocar o ícone no
+  `receiptKind.ts` sem atualizar esse `toEqual` derruba a suíte — é barulho desejado, não regressão.
+- **O `npm run lint` está quebrado neste clone, e não é código.** Há worktrees sobrando em `.claude/worktrees/`
+  (123, 133, 142, restos do `/create-spec`) e o typescript-eslint aborta com
+  `No tsconfigRootDir was set, and multiple candidate TSConfigRootDirs are present` em **todo** arquivo: 957
+  erros, inclusive nos que nenhum diff toca. O baseline do `CLAUDE.md` (0 erros, 1 aviso) se reproduz com
+  `npx eslint . --ignore-pattern '.claude/**'`, e é esse o comando usado nesta spec. O conserto durável
+  (`git worktree remove` nos concluídos, ou fixar `tsconfigRootDir` no `eslint.config.mjs`) é **chore próprio**.
+- **O baseline de teste do `CLAUDE.md` está defasado.** Ele diz "2 arquivos, 3 testes", medido em 2026-10-15; o
+  real em 2026-12-18, antes desta spec, é **107 arquivos e 1457 testes**. É contra esse número que as tasks desta
+  spec comparam.
+- **O comentário de cabeçalho do `historyView.ts` enumera os chips fora do mock** e precisa ser relido a cada
+  tipo novo. A task 01 o atualizou; a lista de chips chegou a 10 e o `.filters` tem `flex-wrap: wrap`, então não
+  há risco de overflow — mas continua sendo olho humano nos dois temas.

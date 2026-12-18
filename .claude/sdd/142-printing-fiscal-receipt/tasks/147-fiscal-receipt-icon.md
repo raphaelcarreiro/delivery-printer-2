@@ -6,7 +6,7 @@
 **Processo:** renderer (+ binário de fonte embarcado)
 **Depende de:** 01 (#143)
 **Status:** pendente
-**Branch:** `feat/142-printing-fiscal-receipt`
+**Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
 
