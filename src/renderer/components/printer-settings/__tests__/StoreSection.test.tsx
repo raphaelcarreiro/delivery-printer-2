@@ -14,7 +14,7 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }))
 const toast = vi.hoisted(() => ({ handleOpen: vi.fn(), handleClose: vi.fn() }));
 const sockets = vi.hoisted(() => {
   const make = () => ({ connect: vi.fn(), disconnect: vi.fn(), emitWithAck: vi.fn() });
-  return { admin: make(), order: make(), board: make() };
+  return { admin: make(), order: make(), board: make(), receipt: make() };
 });
 
 vi.mock('renderer/services/api', () => ({ api: http }));
@@ -24,6 +24,7 @@ vi.mock('renderer/services/socketStores', () => ({
   adminStore: sockets.admin,
   orderStore: sockets.order,
   boardStore: sockets.board,
+  receiptStore: sockets.receipt,
 }));
 vi.mock('renderer/hooks/useAdminSocketEvents', () => ({ useAdminSocketEvents: vi.fn() }));
 vi.mock('renderer/hooks/useAdminSocket', () => ({ useAdminSocket: () => ({ isConnected: true }) }));

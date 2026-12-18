@@ -90,7 +90,7 @@ acrescentado pela spec 133) — então distinguir os dois 422 não exige tipo no
 | # | Task | Issue | Arquivo | Depende de | Status |
 |---|------|-------|---------|------------|--------|
 | 01 | O tipo do cupom fiscal na fila e nos rótulos | [#143](https://github.com/sgrande-delivery/delivery-printer/issues/143) | [143-fiscal-receipt-kind.md](./tasks/143-fiscal-receipt-kind.md) | — | executada |
-| 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | pendente |
+| 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | executada |
 | 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | pendente |
 | 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | pendente |
 | 05 | Ícone próprio do cupom fiscal, com o recorte da fonte regerado | [#147](https://github.com/sgrande-delivery/delivery-printer/issues/147) | [147-fiscal-receipt-icon.md](./tasks/147-fiscal-receipt-icon.md) | 01 | pendente |
@@ -158,3 +158,16 @@ Além de `npm run typecheck`, `npm run lint` e `npm test`:
 - **O comentário de cabeçalho do `historyView.ts` enumera os chips fora do mock** e precisa ser relido a cada
   tipo novo. A task 01 o atualizou; a lista de chips chegou a 10 e o `.filters` tem `flex-wrap: wrap`, então não
   há risco de overflow — mas continua sendo olho humano nos dois temas.
+- **O `shellSockets.test.tsx` tem a lista de namespaces escrita à mão** (`:88`, `:105`, `:113`:
+  `['admin', 'order', 'board']`). Ele passou na task 02 sem mudança porque mocka a **classe** `SocketStore` e usa os
+  singletons reais — mas na **task 03**, quando o `AppShell` montar o hook do cupom, essa lista precisa ganhar
+  `'receipt'`, senão a posse pelo shell (conecta ao montar, não desconecta ao navegar, desconecta ao desmontar)
+  fica não provada para o quarto namespace.
+- **O `receiptStore` tem de continuar com UM leitor.** O `disconnect()` do cleanup não tem contagem de referência,
+  então o `usePrintingReceipt` deve chamar `useReceiptSocket()` **por dentro** e ser montado uma vez no `AppShell`;
+  o `AppShell` **não** deve chamar `useReceiptSocket()` também. O precedente do `/admin` (dois leitores) só é
+  tolerado porque os dois desmontam juntos, e está dito no comentário do `shellSockets.test.tsx:111`.
+- **Entre a task 02 e a 03 o `receiptStore` fica sem hook que o desmonte:** no caminho de rollback da troca de loja
+  (`useStoreSwitch` `:87`/`:106` → `reconnect`) ele abriria um socket `/receipt` que ninguém fecha até a próxima
+  troca. É inofensivo (sem listener, sem papel) e some na task 03 — registrado porque a unidade de entrega é o PR
+  da spec, não o commit.

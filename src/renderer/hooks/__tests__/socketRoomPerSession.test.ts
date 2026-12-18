@@ -30,7 +30,7 @@ const auth = vi.hoisted(() => ({ restaurant: null as { uuid: string } | null }))
 vi.mock('renderer/providers/auth', () => ({ useAuth: () => auth }));
 
 // The room is picked in the handshake, so the only thing that moves the printer to another store is a
-// fresh connect with the new uuid. The switch (useStoreSwitch) takes the three down; what brings them
+// fresh connect with the new uuid. The switch (useStoreSwitch) takes the four down; what brings them
 // back up in the new room is this: the session's restaurant changed (RF-15).
 describe('the three namespaces follow the session store', () => {
   beforeEach(() => {
