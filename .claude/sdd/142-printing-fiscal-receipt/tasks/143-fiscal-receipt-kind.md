@@ -5,7 +5,7 @@
 **Tipo:** feature
 **Processo:** renderer (+ a lista compartilhada que o main lê)
 **Depende de:** (nenhuma)
-**Status:** executada
+**Status:** shipped
 **Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
