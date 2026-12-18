@@ -93,7 +93,7 @@ acrescentado pela spec 133) — então distinguir os dois 422 não exige tipo no
 | 02 | O quarto namespace de socket (`receipt`) | [#144](https://github.com/sgrande-delivery/delivery-printer/issues/144) | [144-receipt-socket-namespace.md](./tasks/144-receipt-socket-namespace.md) | 01 | executada |
 | 03 | O cupom chega, é buscado e enfileirado | [#145](https://github.com/sgrande-delivery/delivery-printer/issues/145) | [145-printing-fiscal-receipt-hook.md](./tasks/145-printing-fiscal-receipt-hook.md) | 01, 02 | executada |
 | 04 | Falta de permissão e documento recusado viram motivo legível | [#146](https://github.com/sgrande-delivery/delivery-printer/issues/146) | [146-fiscal-failure-reasons.md](./tasks/146-fiscal-failure-reasons.md) | 03 | executada |
-| 05 | Ícone próprio do cupom fiscal, com o recorte da fonte regerado | [#147](https://github.com/sgrande-delivery/delivery-printer/issues/147) | [147-fiscal-receipt-icon.md](./tasks/147-fiscal-receipt-icon.md) | 01 | pendente |
+| 05 | Ícone próprio do cupom fiscal, com o recorte da fonte regerado | [#147](https://github.com/sgrande-delivery/delivery-printer/issues/147) | [147-fiscal-receipt-icon.md](./tasks/147-fiscal-receipt-icon.md) | 01 | executada |
 
 Status: `a especificar` → `pendente` → `executada` → `shipped`.
 
@@ -195,3 +195,14 @@ Além de `npm run typecheck`, `npm run lint` e `npm test`:
 - **O `QUEUE_REASON` continua em três cópias, e o recado da task 03 partiu de uma premissa que não se realizou:** a
   04 não criou a quarta. Quando virar chore, a saída que centraliza **sem** mudar um caractere do que o operador lê
   é exportar duas constantes do `printFailure.ts` (uma de comprovante, uma de cupom), não parametrizar uma.
+- **Dá para medir o recorte da fonte sem instalar nada:** o `fontTools` não está nesta máquina, mas
+  `src/renderer/__tests__/iconFont.ts` é um decodificador WOFF2 do próprio repo e serve para remedir o README
+  (tabelas, glifos, `cmap`, `GSUB`, ligaduras). O método se valida sozinho — medir o recorte **antigo** com ele tem
+  de reproduzir os números antigos do README. Teste temporário para isso se apaga no fim: a trava permanente é o
+  `Icon.test.tsx`, e teste que fixe contagem de glifo quebraria à toa, porque a receita não fixa versão upstream.
+- **O "518 kB do bundle do renderer" está defasado em todo o repo** (`CLAUDE.md`, `.claude/rules/renderer-ui.md` e
+  `fonts/README.md`). O build desta sessão mede `index-*.js` em **737,35 kB** mais 67,61 kB de CSS, então o "4,5× o
+  bundle" da fonte completa é na verdade ~3,1×. Drift pré-existente e repo-wide — **chore próprio**, não de carona.
+- **O eixo `GRAD` não está no recorte** (nem no novo nem no antigo: o `fvar` traz só `FILL`, `opsz` e `wght`), então
+  o `'GRAD' 0` do `Icon.module.css` é no-op. Igual ao de antes, sem regressão — registrado para não virar caça ao
+  fantasma depois.

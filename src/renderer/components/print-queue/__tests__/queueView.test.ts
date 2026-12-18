@@ -155,7 +155,7 @@ describe('buildRows', () => {
       'board-payment': { label: 'Pagamento', icon: 'payments' },
       test: { label: 'Teste', icon: 'receipt_long' },
       'test-receipt': { label: 'Comprovante de teste', icon: 'print' },
-      'fiscal-receipt': { label: 'Cupom fiscal', icon: 'receipt_long' },
+      'fiscal-receipt': { label: 'Cupom fiscal', icon: 'request_quote' },
     });
   });
 });

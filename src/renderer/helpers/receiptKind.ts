@@ -13,6 +13,5 @@ export const RECEIPT_KINDS: Record<PrintJobKind, { label: string; icon: IconName
   // Rótulo distinto do `test` de propósito (spec 109, RN-10): o suporte guia o operador ao telefone, e a
   // Fila não pode chamar "Teste" tanto a página desta máquina quanto o comprovante que veio do servidor.
   'test-receipt': { label: 'Comprovante de teste', icon: 'print' },
-  // Ícone emprestado do `test` de propósito: a task 05 (#147) o troca junto com o recorte da fonte, não "conserte" antes.
-  'fiscal-receipt': { label: 'Cupom fiscal', icon: 'receipt_long' },
+  'fiscal-receipt': { label: 'Cupom fiscal', icon: 'request_quote' },
 };
