@@ -1,6 +1,6 @@
 # A fonte de ícones, no pacote
 
-`material-symbols-outlined-subset.woff2` é a **Material Symbols Outlined** recortada aos 38 símbolos que o desenho da spec 38 usa.
+`material-symbols-outlined-subset.woff2` é a **Material Symbols Outlined** recortada aos 39 símbolos que a UI usa: os do desenho da spec 38, mais os que vieram depois (o `payments`, na spec 67, e o `request_quote`, na 142).
 
 Ela mora aqui, e não no Google Fonts, por causa da **RN-01**: nada visual deste app vem da internet, porque o PDV pode estar sem rede exatamente quando precisa imprimir. O desenho declara um `<link>` para `fonts.googleapis.com` (`design/printer-v2.dc.html:11`) e essa linha **não atravessa** para o app.
 
@@ -9,9 +9,9 @@ Ela mora aqui, e não no Google Fonts, por causa da **RN-01**: nada visual deste
 | Versão                                  | Tamanho                       |
 | --------------------------------------- | ----------------------------- |
 | fonte variável completa (~3 mil ícones) | **2 367 840 bytes** (2,37 MB) |
-| este recorte (38 ícones)                | **24 036 bytes** (23,5 kB)    |
+| este recorte (39 ícones)                | **25 188 bytes** (24,6 kB)    |
 
-99,0 % menor. Sem o recorte, a fonte sozinha seria **4,5×** o bundle inteiro do renderer (518 kB).
+98,9 % menor. Sem o recorte, a fonte sozinha seria **4,5×** o bundle inteiro do renderer (518 kB).
 
 ## Como foi gerada, e como gerar de novo
 
@@ -21,7 +21,7 @@ A API do Google Fonts recorta por nome de ícone. Trocar a lista no `icon_names`
 
 ```bash
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-ICONS="add,arrow_back,cancel,check,check_circle,chevron_right,close,cloud_done,cloud_off,downloading,error,history,hourglass_top,info,logout,new_releases,payments,person,print,progress_activity,radio_button_checked,radio_button_unchecked,receipt,receipt_long,remove,restart_alt,schedule,search,skillet,space_dashboard,stacks,table_restaurant,task_alt,tune,two_wheeler,visibility,visibility_off,warning"
+ICONS="add,arrow_back,cancel,check,check_circle,chevron_right,close,cloud_done,cloud_off,downloading,error,history,hourglass_top,info,logout,new_releases,payments,person,print,progress_activity,radio_button_checked,radio_button_unchecked,receipt,receipt_long,remove,request_quote,restart_alt,schedule,search,skillet,space_dashboard,stacks,table_restaurant,task_alt,tune,two_wheeler,visibility,visibility_off,warning"
 curl -s -A "$UA" "https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..500,0..1,0&icon_names=$ICONS" -o ms.css
 curl -s -A "$UA" "$(sed -n 's/.*src: url(\([^)]*\)) format.*/\1/p' ms.css)" -o material-symbols-outlined-subset.woff2
 file material-symbols-outlined-subset.woff2
@@ -29,14 +29,16 @@ file material-symbols-outlined-subset.woff2
 
 **A armadilha:** ícone novo no `Icon.tsx` **não aparece** se o recorte não for gerado de novo — ele simplesmente não está na fonte, e a tela mostra o nome em texto ou nada. Por isso a união de nomes do `Icon.tsx` e a lista do `icon_names` são a **mesma** lista, e mudar uma sem a outra é o defeito.
 
-## O que foi medido nesta fonte (2026-12-07)
+## O que foi medido nesta fonte (2026-12-18)
 
-- `wOF2` válido, 17 tabelas, 84 glifos, `totalSfntSize` de **48 612** bytes (o sfnt depois de descomprimir)
-- `sha256` do arquivo: `73250d008294642bc4db0026d7c893bb2775b5de17299c640b50a7f3c86ae19c` — se ele mudar sem alguém regerar o recorte de propósito, a fonte foi trocada
-- `cmap` com 85 codepoints: o espaço, as **23 letras** necessárias para escrever os nomes (`_abcdefghiklmnoprstuvwy`) e **61 PUA** (entre eles `U+E8AD`, o `print`)
-- `GSUB` presente (1 912 bytes), com as 57 ligaduras dentro de um **extension lookup** (tipo 7) alcançado pela feature **`rlig`**; a **`rclt`** também está declarada, mas **sem lookup nenhum** (`lookupIndexCount` 0), então quem liga os ícones é só a `rlig`
-- **os 38 nomes da união `IconName` têm ligadura**, conferido decodificando o `GSUB` glifo por glifo — não inferido do tamanho do arquivo
-- **Por que as contagens crescem mais que a lista:** 3 ícones novos deram **+4** glifos, **+4** PUA e **+4** ligaduras (e o `payments`, depois, **+2** glifos, **+1** PUA e **+1** ligadura), porque o Google manda junto os apelidos de cada glifo. Os três são `downloading` (`U+F001`), `restart_alt` (`U+F053`) e `new_releases` (`U+EF76`), e o quarto de cada conta é do `new_releases`: um segundo codepoint (`U+E031`), um nome legado (`verified`) e uma forma alternativa (glifo fora do `cmap`, alcançado por substituição simples). O `payments` (`U+EF63`) trouxe um codepoint, uma ligadura e uma forma alternativa fora do `cmap`, sem segundo codepoint nem nome legado. Diferença maior que a da lista **não** é sinal de recorte errado — é alias.
+- `wOF2` válido, 17 tabelas, 87 glifos, `totalSfntSize` de **50 932** bytes (o sfnt depois de descomprimir)
+- `sha256` do arquivo: `bc9cb1d1067006f5362c328184b592c666baab49de4cdb3edbc0cb5c06cbcc1f` — se ele mudar sem alguém regerar o recorte de propósito, a fonte foi trocada
+- `cmap` com 87 codepoints: o espaço, as **24 letras** necessárias para escrever os nomes (`_abcdefghiklmnopqrstuvwy`) e **62 PUA** (entre eles `U+E8AD`, o `print`)
+- `GSUB` presente (1 980 bytes), com as 59 ligaduras dentro de um **extension lookup** (tipo 7, apontando para
+  quatro subtabelas de tipo 4) alcançado pela feature **`rlig`** — é por esse tipo 7 que o decodificador de
+  `src/renderer/__tests__/iconFont.ts` tem o ramo que tem; a **`rclt`** também está declarada, mas **sem lookup nenhum** (`lookupIndexCount` 0), então quem liga os ícones é só a `rlig`
+- **os 39 nomes da união `IconName` têm ligadura**, conferido pelo teste `has a ligature in the font subset for every name of the union` (decodifica o `GSUB` do arquivo), e o mesmo teste **falha** contra o recorte anterior de 38 nomes
+- **Por que as contagens crescem mais que a lista:** o `request_quote` (`U+F1B6`) deu **+3** glifos, **+1** PUA e **+2** ligaduras, e a letra `q`, que nenhum nome anterior usava, entrou no `cmap`. O glifo e a ligadura além do esperado são o que o Google manda junto de cada ícone (apelidos e formas alternativas, como nos ícones anteriores: `downloading` `U+F001`, `restart_alt` `U+F053`, `new_releases` `U+EF76` com segundo codepoint `U+E031`, `payments` `U+EF63`), e **não** foram decompostos um a um desta vez. As medidas de 2026-12-07 (84 glifos, 85 codepoints, 61 PUA, 57 ligaduras, 48 612 bytes de sfnt, `GSUB` de 1 912 bytes) foram refeitas com o mesmo decodificador sobre o recorte antigo e conferem. Diferença maior que a da lista **não** é sinal de recorte errado — é alias.
 
 **Consequência prática, e é o ponto que não se adivinha:** o desenho escreve `-webkit-font-feature-settings: 'liga'`, mas esta fonte **não usa `liga`** — usa `rlig`, que é _required ligature_ e o Chromium aplica **por padrão**. Ou seja: declarar só `'liga'` funcionaria por acidente, e mexer nessa linha achando que ela é o que liga os ícones quebraria a tela sem explicação. Não dependa dela; se quiser ser explícito, declare `font-feature-settings: 'liga' 1, 'rlig' 1`.
 

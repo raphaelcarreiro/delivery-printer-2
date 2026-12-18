@@ -16,6 +16,8 @@ export const PRINT_JOB_KINDS = [
   'test',
   // O comprovante de teste renderizado pela delivery-api com a configuração vigente (spec 109).
   'test-receipt',
+  // O cupom fiscal (DANFE NFC-e) renderizado pela delivery-api (spec 142). Nomeia o documento, não o modelo fiscal.
+  'fiscal-receipt',
 ] as const;
 
 export type PrintJobKind = (typeof PRINT_JOB_KINDS)[number];

@@ -4,6 +4,7 @@ import { useAdminSocketEvents } from 'renderer/hooks/useAdminSocketEvents';
 import { useAdminSocket } from 'renderer/hooks/useAdminSocket';
 import { usePrintingOrder } from 'renderer/hooks/usePrintingOrder';
 import { usePrintingBoard } from 'renderer/hooks/usePrintingBoard';
+import { usePrintingReceipt } from 'renderer/hooks/usePrintingReceipt';
 import { useAppUpdate } from 'renderer/hooks/useAppUpdate';
 import Chip from 'renderer/base/Chip';
 import RestartDialog from 'renderer/components/updates/RestartDialog';
@@ -27,6 +28,7 @@ const AppShell: React.FC<AppShellProps> = ({ children }) => {
   const { isConnected } = useAdminSocket();
   usePrintingOrder();
   usePrintingBoard();
+  usePrintingReceipt();
   const appUpdate = useAppUpdate();
 
   const { pathname } = useLocation();

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => {
     admin: makeStore('admin'),
     order: makeStore('order'),
     board: makeStore('board'),
+    receipt: makeStore('receipt'),
     patch: vi.fn(),
     reloadSession: vi.fn(),
     handleOpen: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('renderer/services/socketStores', () => ({
   adminStore: mocks.admin,
   orderStore: mocks.order,
   boardStore: mocks.board,
+  receiptStore: mocks.receipt,
 }));
 vi.mock('renderer/services/activeRestaurant', () => ({ switchActiveRestaurant: mocks.patch }));
 vi.mock('renderer/providers/auth', () => ({
@@ -61,7 +63,7 @@ describe('useStoreSwitch', () => {
     return view;
   }
 
-  it('runs the whole sequence in order: exit, three disconnects, save, patch, reload', async () => {
+  it('runs the whole sequence in order: exit, four disconnects, save, patch, reload', async () => {
     const { result } = await mount();
 
     let switched = false;
@@ -75,6 +77,7 @@ describe('useStoreSwitch', () => {
       'disconnect:admin',
       'disconnect:order',
       'disconnect:board',
+      'disconnect:receipt',
       'save:B',
       'patch:B',
       'reload',
@@ -122,7 +125,7 @@ describe('useStoreSwitch', () => {
     expect(mocks.calls).toContain('patch:B');
   });
 
-  it('a failed PATCH restores the previous preference and reconnects the three on the old store', async () => {
+  it('a failed PATCH restores the previous preference and reconnects the four on the old store', async () => {
     mocks.patch.mockRejectedValue(new Error('500'));
     const { result } = await mount();
 
@@ -137,11 +140,13 @@ describe('useStoreSwitch', () => {
       'disconnect:admin',
       'disconnect:order',
       'disconnect:board',
+      'disconnect:receipt',
       'save:B',
       'save:A',
       'connect:admin:A',
       'connect:order:A',
       'connect:board:A',
+      'connect:receipt:A',
     ]);
     expect(mocks.reloadSession).not.toHaveBeenCalled();
     expect(result.current.preference.uuid).toBe('A');
@@ -164,6 +169,7 @@ describe('useStoreSwitch', () => {
       'connect:admin:A',
       'connect:order:A',
       'connect:board:A',
+      'connect:receipt:A',
     ]);
     expect(result.current.preference.uuid).toBe('A');
     expect(mocks.handleOpen).toHaveBeenCalledTimes(1);

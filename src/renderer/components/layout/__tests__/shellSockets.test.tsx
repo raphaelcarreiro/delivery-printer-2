@@ -84,10 +84,10 @@ describe('the AppShell owns the sockets (RN-06)', () => {
     vi.mocked(window.electron.enqueue).mockClear();
   });
 
-  it('connects the three namespaces on mount and does not disconnect any when the operator navigates', () => {
+  it('connects the four namespaces on mount and does not disconnect any when the operator navigates', () => {
     renderApp();
 
-    for (const namespace of ['admin', 'order', 'board']) {
+    for (const namespace of ['admin', 'order', 'board', 'receipt']) {
       expect(fake.stores[namespace].connect).toHaveBeenCalledWith('r-1');
     }
 
@@ -97,7 +97,7 @@ describe('the AppShell owns the sockets (RN-06)', () => {
     fireEvent.click(screen.getByRole('link', { name: /^Painel/ }));
     expect(screen.getByText('tela inicial')).toBeInTheDocument();
 
-    for (const namespace of ['admin', 'order', 'board']) {
+    for (const namespace of ['admin', 'order', 'board', 'receipt']) {
       expect(fake.stores[namespace].disconnect).not.toHaveBeenCalled();
     }
   });
@@ -107,7 +107,7 @@ describe('the AppShell owns the sockets (RN-06)', () => {
 
     unmount();
 
-    for (const namespace of ['admin', 'order', 'board']) {
+    for (const namespace of ['admin', 'order', 'board', 'receipt']) {
       // /admin is read twice inside the shell (useAdminSocket and useAdminSocketEvents): both unmount together.
       expect(fake.stores[namespace].disconnect).toHaveBeenCalled();
     }

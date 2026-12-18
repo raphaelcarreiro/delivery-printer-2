@@ -5,8 +5,8 @@
 **Tipo:** bug
 **Processo:** renderer
 **Depende de:** 03 (#145)
-**Status:** pendente
-**Branch:** `feat/142-printing-fiscal-receipt`
+**Status:** shipped
+**Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
 
@@ -91,3 +91,61 @@ os casos de 403 e dos dois 422.
 - [ ] Erro de rede e 5xx continuam com o aviso de hoje.
 - [ ] Nenhum dos casos é repetido automaticamente.
 - [ ] `npm run typecheck`, `npm run lint` e `npm test` verdes.
+
+## Implementação
+
+**Caminho até a funcionalidade:** não há tela nova. Quando a busca do conteúdo falha, o aviso que já saía pelo
+toast e pela notificação do sistema passa a dizer **o que de fato aconteceu** em três casos que antes viravam
+"não foi possível obter o comprovante do servidor".
+
+**Os textos, como o operador os lê** (o aviso completo é *"Não foi possível imprimir o cupom fiscal 1234:
+&lt;motivo&gt;."*):
+
+| Caso | Motivo |
+|---|---|
+| `403` | falta a esta conta a permissão para cupom fiscal; peça ao gestor para liberar em Configurações › Perfis de usuários |
+| `422` `fiscal_document_model_not_supported` | este cupom é de série SAT, que o aplicativo não imprime; imprima pelo programa que emitiu o cupom |
+| `422` `fiscal_document_xml_unreadable` | o cupom foi autorizado, mas o arquivo dele não pôde ser lido; avise o suporte |
+| todo o resto (400, 404, 5xx, rede, 422 desconhecido) | o genérico de hoje, inalterado |
+
+O nome da tela foi **medido no `delivery-admin`**: é "Perfis de usuários", sob *Configurações*
+(`UserProfilesContent.tsx:103`, `SettingsSidebar.tsx:155`) — o painel a chama de "Perfis de Acesso" num segundo
+lugar (`routeMap.ts:112`), e a redação escolhida é a do menu que o gestor de fato percorre. "use o sistema emissor"
+foi trocado por "imprima pelo programa que emitiu o cupom": nomeia a ação, não a categoria.
+
+**Arquivos (implementação):**
+
+- `src/renderer/helpers/printFailure.ts`: `FISCAL_FORBIDDEN_REASON`, `FISCAL_MODEL_NOT_SUPPORTED_REASON` e
+  `FISCAL_XML_UNREADABLE_REASON` exportados ao lado do `SERVER_FETCH_REASON`, e `fiscalFetchReason(err: unknown)`
+  com narrowing por `instanceof AxiosError` (o padrão dominante da base, 15 ocorrências). O `internal_code` é lido
+  por um `type ApiErrorBody` **local** — o `ApiResponseError` do interceptor não é exportado, e exportá-lo puxaria
+  este helper puro, importado por 8 módulos de UI, para dentro de um módulo que importa `api`, `history` e `log`.
+  Há precedente literal: `services/apiMessage.ts:17-21` declara o mesmo corpo local pelo mesmo motivo.
+- `src/renderer/hooks/usePrintingReceipt.ts`: no `catch`, o motivo da falha **de busca** sai de
+  `fiscalFetchReason(err)`; a falha de **fila** continua com o `QUEUE_REASON`, porque não vem da API e não tem
+  `internal_code`. Nenhum retry (RN-05).
+
+**Testes:**
+
+- `src/renderer/helpers/__tests__/printFailure.test.ts` (**novo, e a pasta também**: o `printFailure.ts` não tinha
+  teste nenhum). Cobre a tabela inteira da task — 403, os dois 422, 400, 404 — mais 500, erro sem resposta, 422 sem
+  corpo, 422 com `internal_code` desconhecido, `Error` simples e valor que não é erro. As asserções são **pelas
+  constantes exportadas**, então reescrever a redação não derruba nada; e um caso prende que os quatro motivos são
+  **distintos entre si**.
+- `src/renderer/hooks/__tests__/usePrintingReceipt.test.ts`: +5 casos (403, os dois 422, 500 e erro sem resposta),
+  com os 10 anteriores intactos. Todos asseguram **uma** chamada de busca, nenhum enfileiramento e **um** aviso.
+- **A asserção que importa**, nos dois arquivos: `expect(reason).not.toMatch(/servidor|conex/i)` no caso do 403 —
+  é literalmente a regressão que a RN-04 proíbe.
+
+**Mutação (verificada):** fazer o `fiscalFetchReason` devolver sempre `SERVER_FETCH_REASON` derruba **6** testes
+(403 e os dois 422, nos dois arquivos); tirar a chamada do hook e voltar à constante derruba **3**.
+
+**Uma premissa minha que o review derrubou:** eu li o `reason === SERVER_FETCH_REASON ? … : reason` do hook como
+frágil a mudança de texto. Não é — os dois lados referenciam a **mesma constante**, então trocar o valor da string
+mantém o ramo. O que mataria o ramo é trocar o **inicializador** por outra constante, e isso derruba três testes em
+alto e bom som. A forma com uma variável de etapa (`let fetching = true`) continua sendo a mais legível, e está
+registrada nos "Aprendizados" para o próximo toque neste hook.
+
+**Verificação:** `npm run typecheck` 0 · lint 0 erros e 1 aviso (o de base) · `npm test` 111 arquivos e 1490 testes
+verdes. **O 403 não foi visto em Electron real** — é o item que o plan lista em "Verificação da entrega" (*"O 403
+precisa ser visto"*), e precisa de conta de perfil sem nenhuma chave `fiscal.*`.

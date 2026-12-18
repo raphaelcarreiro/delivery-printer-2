@@ -77,7 +77,7 @@ Três consequências para quem trabalha aqui:
 
 ## Arquitetura de sockets
 
-São **quatro** conexões, e confundi-las é o erro mais fácil daqui:
+São **cinco** conexões, e confundi-las é o erro mais fácil daqui:
 
 | Quem conecta | Namespace | Para quê |
 | --- | --- | --- |
@@ -85,8 +85,9 @@ São **quatro** conexões, e confundi-las é o erro mais fácil daqui:
 | renderer (`useAdminSocket`) | `/admin` | `printer_ping` a cada 30 s, `admin_ping`, `handleRestaurantState` |
 | renderer (`useOrderSocket`) | `/order` | `printOrder`, `printShipment` |
 | renderer (`useBoardSocket`) | `/board` | `print_board`, `print_board_billing`, `print_board_payment` |
+| renderer (`useReceiptSocket`) | `/receipt` | `print_nfce_receipt` — o cupom fiscal (spec 142) |
 
-Cada `SocketStore` é um **módulo singleton** (`const store = new SocketStore('admin')` no topo do hook): a instância vive fora do React e sobrevive a remontagem. Consequência prática em `.claude/rules/printing.md`.
+Cada `SocketStore` é um **módulo singleton**, e os quatro do renderer nascem em `src/renderer/services/socketStores.ts` (`const adminStore = new SocketStore('admin')`), não dentro do hook: a instância vive fora do React, sobrevive a remontagem, e é de lá que a troca de loja os alcança para desconectar. Consequência prática em `.claude/rules/printing.md`.
 
 O `printer_ping` é o que faz o restaurante aparecer como "impressora online" no painel. **Por isso não se roda build de produção apontado para a API real em teste**: a sua máquina aparece como impressora fantasma do restaurante.
 

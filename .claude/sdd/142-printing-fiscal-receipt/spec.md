@@ -1,6 +1,6 @@
 # Spec — Imprimir o cupom fiscal (NFC-e) no PDV
 
-**Status:** rascunho
+**Status:** entregue
 **Criada em:** 2026-12-17
 **Escopo:** renderer
 **Issue:** [#142](https://github.com/sgrande-delivery/delivery-printer/issues/142)

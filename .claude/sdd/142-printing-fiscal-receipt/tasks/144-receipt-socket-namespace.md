@@ -5,8 +5,8 @@
 **Tipo:** feature
 **Processo:** renderer
 **Depende de:** 01 (#143)
-**Status:** pendente
-**Branch:** `feat/142-printing-fiscal-receipt`
+**Status:** shipped
+**Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
 
@@ -72,3 +72,44 @@ comentário do arquivo já explica por que eles vivem aqui; acrescentar o quarto
 - [ ] Trocar de loja desconecta e reconecta **os quatro** namespaces.
 - [ ] Há **uma** instância do store por namespace (singleton de módulo), conferido no bundle.
 - [ ] `npm run typecheck`, `npm run lint` e `npm test` verdes.
+
+## Implementação
+
+**Caminho até a funcionalidade:** não há tela nem evento. Com sessão, o app passa a abrir uma quarta conexão em
+`<WS_BASE_URL>/receipt`, na sala `restaurant:<uuid>` da loja ativa, e a troca de loja em Configurações derruba e
+reergue **os quatro** namespaces. Nada é escutado ainda: o `print_nfce_receipt` é da task 03 (#145).
+
+**Arquivos (implementação):**
+
+- `src/renderer/services/socketStores.ts`: `export const receiptStore = new SocketStore('receipt')` — a string crua
+  é o `NAMESPACES.RECEIPT` do `delivery-socket-api`, conferido na `origin/master` de lá pelo review. O comentário do
+  arquivo passou de "the three" para "the four".
+- `src/renderer/hooks/useReceiptSocket.ts` (novo): cópia do `useOrderSocket`, trocando só o store importado. O molde
+  é o `/order` porque o `ReceiptGateway` **herda** o `handleConnection` do `Gateway` base, como o `OrderGateway`;
+  o `BoardGateway` o sobrescreve, e copiar de lá seria herdar exceção que este caso não tem.
+- `src/renderer/hooks/useStoreSwitch.ts`: `receiptStore` no import e no `STORES` (`:15`), e o comentário da
+  sequência passou a dizer "the FOUR stores". É o que cumpre a RF-09.
+- `src/renderer/hooks/__tests__/socketRoomPerSession.test.ts`: o comentário "takes the three down" ficou falso com
+  este diff e passou a dizer "four" (achado do review).
+
+**Testes:**
+
+- `src/renderer/hooks/__tests__/receiptSocket.test.ts` (novo), cinco casos: conecta com o uuid da sessão, não
+  conecta sem sessão, não reconecta com a sessão igual, reconecta com o uuid novo quando a loja muda, desconecta no
+  desmonte.
+- `src/renderer/services/__tests__/socketStores.test.ts` (**novo, fora do escopo da task e por um motivo real**): o
+  teste do hook mocka o `socketStores`, então o **nome do namespace** é inalcançável por ele. Este mocka o
+  `socket.io-client` e assere `io('ws://test/receipt', { auth: { 'x-restaurant-uuid': … } })`. A borda é a mesma do
+  `socketStoreEmitWithAck.test.ts`, que já existia — padrão da casa, não invenção.
+- `src/renderer/components/printer-settings/__tests__/StoreSection.test.tsx`: o mock de `socketStores` ganhou o
+  quarto store. Ele quebrou com `undefined.disconnect()` quando o `STORES` ficou com quatro entradas — a rede
+  funcionando, e por isso o review recusou "derivar o mock dos stores reais": um mock derivado aceitaria o quarto
+  store em silêncio.
+
+**Mutação (verificada):** tirar `receiptStore` do `STORES` derruba **3** testes do `useStoreSwitch.test.ts`;
+trocar `'receipt'` por `'receipts'` derruba o `socketStores.test.ts` — e **não** derruba o `receiptSocket.test.ts`,
+o que confirma por que o arquivo novo existe.
+
+**Verificação:** `npm run typecheck` 0 · lint 0 erros e 1 aviso (o de base) · `npm test` 109 arquivos e 1463 testes
+verdes (eram 107/1457: +2 arquivos e +6 testes, todos desta task). O critério "uma instância por namespace" foi
+conferido por `grep` no fonte (`new SocketStore` só nas quatro linhas do `socketStores.ts`), **não no bundle**.

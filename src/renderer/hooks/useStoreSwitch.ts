@@ -4,7 +4,7 @@ import { useMessaging } from 'renderer/providers/messaging';
 import { switchActiveRestaurant } from 'renderer/services/activeRestaurant';
 import { apiValidationMessage } from 'renderer/services/apiMessage';
 import { log } from 'renderer/services/log';
-import { adminStore, boardStore, orderStore } from 'renderer/services/socketStores';
+import { adminStore, boardStore, orderStore, receiptStore } from 'renderer/services/socketStores';
 import { useActiveRestaurantPreference } from './useActiveRestaurantPreference';
 
 type PrinterExitedAck = { event: string; message: 'OK' | 'IGNORED' };
@@ -12,7 +12,7 @@ type PrinterExitedAck = { event: string; message: 'OK' | 'IGNORED' };
 // The gateway answers right away; this only bounds a socket that looks connected and is dead.
 const EXIT_ACK_TIMEOUT_MS = 3000;
 
-const STORES = [adminStore, orderStore, boardStore];
+const STORES = [adminStore, orderStore, boardStore, receiptStore];
 
 /**
  * Tells the old store this printer left. The raw uuid goes out, not an object: the gateway compares it with
@@ -41,7 +41,7 @@ function reconnect(uuid: string): void {
  * Switches the store this computer prints for. The order is the rule, and each step exists for a measured reason:
  *  1. printer_exited on the OLD store -> afterwards there is no socket to emit on, and the old store would keep a
  *     ghost printer online (RF-16).
- *  2. disconnect() on the THREE stores -> connect() has a guard and the room is picked in the handshake, so
+ *  2. disconnect() on the FOUR stores -> connect() has a guard and the room is picked in the handshake, so
  *     connecting with the new uuid on a live store does nothing (RN-06).
  *  3. save the choice -> BEFORE the PATCH: otherwise the session is on the new store with the file on the old one,
  *     and the next login swaps back with nothing said (RN-01).

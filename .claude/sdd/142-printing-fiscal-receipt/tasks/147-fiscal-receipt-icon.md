@@ -5,8 +5,8 @@
 **Tipo:** chore
 **Processo:** renderer (+ binário de fonte embarcado)
 **Depende de:** 01 (#143)
-**Status:** pendente
-**Branch:** `feat/142-printing-fiscal-receipt`
+**Status:** shipped
+**Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
 
@@ -85,3 +85,61 @@ Histórico. Teste de unidade não distingue glifo ausente de glifo presente — 
 - [ ] Nenhum dos 38 ícones anteriores sumiu da tela.
 - [ ] Nenhum ícone é compartilhado por dois tipos de trabalho.
 - [ ] `npm run typecheck`, `npm run lint` e `npm test` verdes.
+
+## Implementação
+
+**Caminho até a funcionalidade:** o cupom fiscal deixa de dividir o ícone com o "Teste" e passa a aparecer na Fila
+e no Histórico com `request_quote` — documento com cifrão, escolhido pelo dev na sessão do `/execute`.
+
+**Arquivos (implementação):**
+
+- `src/renderer/base/Icon.tsx`: `'request_quote'` na união, entre `'remove'` e `'restart_alt'`. Conferido por
+  script que as duas listas (união e `ICONS=`) têm 39 itens, estão ordenadas e o nome está no **mesmo índice** (25).
+- `src/renderer/fonts/material-symbols-outlined-subset.woff2`: **substituído** pelo recorte de 39 nomes, gerado pela
+  receita do README com User-Agent de navegador (um `@font-face`, `format('woff2')`). `file` diz *Web Open Font
+  Format (Version 2)*, 25 188 bytes (eram 24 036), `sha256` `bc9cb1d1…cbcc1f`.
+- `src/renderer/fonts/README.md`: `ICONS=` com `request_quote`, cabeçalho, tabela de tamanho e a seção "O que foi
+  medido nesta fonte" redatada para 2026-12-18 — **remedida**, não estimada.
+- `src/renderer/helpers/receiptKind.ts`: `request_quote` no lugar do `receipt_long`, e o comentário "ícone
+  emprestado" **saiu** (ele passaria a ser falso; o durável que ele carregava já mora no `Icon.tsx:5` e no
+  `fonts/README.md`, com teste).
+- `components/print-queue/__tests__/queueView.test.ts`: a linha do `toEqual`. Era o barulho previsto no
+  "Aprendizados" da task 01 — aquele `toEqual` tem o mapa inteiro escrito à mão.
+
+**As medidas, e de onde saíram.** Medidas com o decodificador WOFF2 **do próprio repo**
+(`src/renderer/__tests__/iconFont.ts`, por um teste temporário depois apagado) e **reconferidas pelo review com um
+decodificador independente**, escrito do zero sobre `node:zlib`:
+
+| | recorte de 38 | recorte de 39 |
+|---|---|---|
+| tabelas | 17 | 17 |
+| glifos (`maxp`) | 84 | **87** |
+| codepoints no `cmap` | 85 | **87** (espaço + 24 letras + 62 PUA) |
+| `GSUB` | 1 912 bytes | **1 980 bytes** |
+| ligaduras | 57 | **59** |
+| `totalSfntSize` | 48 612 | **50 932** |
+
+O método se valida sozinho: o mesmo decodificador reproduz os seis números de 2026-12-07 sobre o recorte antigo.
+
+**Que o glifo existe mesmo — e não é recorte vazio, que é o modo de falha silencioso desta receita:** o review
+provou no byte que o `cmap` mapeia `U+F1B6` → glifo **27**, que a ligadura da sequência `request_quote` **produz
+esse mesmo glifo**, e que o glifo 27 tem **4 contornos** no `glyf` (o único glifo vazio da fonte é o espaço). Os
+eixos variáveis sobreviveram ao recorte (`FILL`, `opsz`, `wght`), então o `font-variation-settings` do
+`Icon.module.css` continua valendo.
+
+**Mutação (verificada duas vezes, por mim e pelo implementador):**
+`ICON_FONT_PATH=<recorte antigo de 38> npx vitest run src/renderer/base/__tests__/Icon.test.tsx` **falha**, com
+`AssertionError: expected [ 'request_quote' ] to deeply equal []`. É a trava que o `Icon.test.tsx:56` já oferecia,
+e é por isso que esta task não escreveu teste novo.
+
+**Empacotamento:** `npm run build` emite `out/renderer/assets/material-symbols-outlined-subset-*.woff2` com os
+**mesmos 25 188 bytes e o mesmo `sha256`** do recorte medido — byte a byte, o que vai no instalador é o que foi
+conferido. **Inspeção do asar não foi feita**, e não se aplica: o risco que ela cobre é módulo externalizado que o
+electron-builder não empacota, e isto é asset do renderer bundlado pelo Vite.
+
+**Nenhum ícone é compartilhado por dois tipos de trabalho:** 8 tipos, 8 ícones distintos (conferido no mapa
+inteiro pelo review).
+
+**Verificação:** `npm run typecheck` 0 · lint 0 erros e 1 aviso (o de base) · `npm test` 111 arquivos e 1490 testes
+verdes — o mesmo número da task 04, coerente com "nenhum teste novo". **O ícone desenhado na tela não foi visto**:
+é o critério que nenhum teste substitui, e pede `npm run dev`.

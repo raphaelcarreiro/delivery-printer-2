@@ -5,8 +5,8 @@
 **Tipo:** feature
 **Processo:** renderer (+ a lista compartilhada que o main lê)
 **Depende de:** (nenhuma)
-**Status:** pendente
-**Branch:** `feat/142-printing-fiscal-receipt`
+**Status:** shipped
+**Branch:** `feat/142-printing-fiscal-receipt`, cortada de `origin/master` em 2026-12-18
 
 ## Objetivo
 
@@ -83,3 +83,41 @@ que os rótulos vêm de lá "para a Fila e o Histórico nunca nomearem o mesmo t
 - [ ] O Histórico mostra o chip "Cupom fiscal", e filtrar por ele não mostra trabalho de outro tipo.
 - [ ] A fila em disco aceita e devolve um trabalho desse tipo (cobertura existente).
 - [ ] `npm test` verde, sem aviso novo de lint.
+
+## Implementação
+
+**Caminho até a funcionalidade:** um trabalho `fiscal-receipt` aparece na **Fila** (subtítulo `Cupom fiscal · HH:MM`,
+ícone `receipt_long` emprestado) e no **Histórico** (coluna Tipo e chip "Cupom fiscal", depois de "Comprovante de
+teste" e antes de "Falhas"). Nesta task o tipo ainda **não tem produtor**: ele passa a ter na task 03 (#145).
+
+**Arquivos (implementação):**
+
+- `src/shared/printQueue.ts`: `'fiscal-receipt'` no fim do `PRINT_JOB_KINDS`, com o comentário dizendo que é o
+  DANFE NFC-e renderizado pela `delivery-api` (spec 142) e que o nome é do **documento**, não do modelo fiscal —
+  é o que impede renomear, no dia do SAT, um valor já gravado em disco na fila dos PDVs. O validador do main
+  (`print-queue-store.ts:37`) lê esta lista e não precisou de mudança.
+- `src/renderer/helpers/receiptKind.ts`: `'fiscal-receipt': { label: 'Cupom fiscal', icon: 'receipt_long' }`, com
+  o comentário de uma linha dizendo que o ícone é emprestado do `test` e que a task 05 (#147) o troca junto com o
+  recorte da fonte — sem ele o próximo leitor desduplica o `receipt_long` e o ícone vira texto.
+- `src/renderer/components/history/historyView.ts`: o chip em `HISTORY_FILTERS`, com o `label` vindo de
+  `RECEIPT_KINDS['fiscal-receipt'].label`. O comentário de cabeçalho (`:10`), que enumera os chips fora do mock,
+  passou a citar o cupom fiscal — a enumeração desatualizada envelhece pior que nenhuma.
+
+**Testes:**
+
+- `components/history/__tests__/historyView.test.ts`: "Cupom fiscal" na lista exata de chips (e o título do teste
+  passa a dizê-lo), um job `fiscal` na fixture, `ids('fiscal-receipt')` prendendo o filtro exato, e o "Todos" de 7
+  para 8.
+- `components/print-queue/__tests__/queueView.test.ts`: a entrada nova no `toEqual` do `RECEIPT_KINDS`.
+  **A task previa que a Fila sairia coberta de graça, e isso estava errado:** aquele `toEqual` tem o mapa inteiro
+  escrito à mão e quebra a cada tipo novo. O review julgou que é o desenho certo — é o **único** ponto da suíte
+  que prende o texto pt-BR do rótulo e o nome do ícone de cada tipo, e derivá-lo do mapa viraria `toEqual(X, X)`.
+- Nenhum teste novo na fila: `print-queue-worker.test.ts:524` itera `PRINT_JOB_KINDS` e passou a exercitar o tipo
+  novo sozinho, na fila durável real.
+
+**Mutação (verificada):** tirar a entrada de `HISTORY_FILTERS` derruba dois testes do `historyView.test.ts`
+(`has a chip per kind` e `leaves no job kind without a chip`); tirar a de `RECEIPT_KINDS` **não compila**
+(`TS2741` em `receiptKind.ts:6`).
+
+**Verificação:** `npm run typecheck` 0 · lint 0 erros e 1 aviso (o `Login.tsx` de base) · `npm test` 107 arquivos
+e 1457 testes verdes. Empacotamento não foi tocado.

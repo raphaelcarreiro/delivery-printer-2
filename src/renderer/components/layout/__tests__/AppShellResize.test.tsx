@@ -15,6 +15,7 @@ vi.mock('renderer/providers/messaging', () => ({ useMessaging: () => ({ handleOp
 vi.mock('renderer/hooks/useAdminSocketEvents', () => ({ useAdminSocketEvents: vi.fn() }));
 vi.mock('renderer/hooks/useAdminSocket', () => ({ useAdminSocket: () => ({ isConnected: true }) }));
 vi.mock('renderer/hooks/usePrintingBoard', () => ({ usePrintingBoard: vi.fn() }));
+vi.mock('renderer/hooks/usePrintingReceipt', () => ({ usePrintingReceipt: vi.fn() }));
 vi.mock('renderer/hooks/usePrintingOrder', () => ({
   usePrintingOrder: () => {
     probe.renders += 1;

@@ -29,6 +29,7 @@ export type IconName =
   | 'receipt'
   | 'receipt_long'
   | 'remove'
+  | 'request_quote'
   | 'restart_alt'
   | 'schedule'
   | 'search'

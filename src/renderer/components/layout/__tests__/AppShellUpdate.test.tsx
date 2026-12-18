@@ -14,6 +14,7 @@ vi.mock('renderer/hooks/useAdminSocketEvents', () => ({ useAdminSocketEvents: vi
 vi.mock('renderer/hooks/useAdminSocket', () => ({ useAdminSocket: () => ({ isConnected: shell.connected }) }));
 vi.mock('renderer/hooks/usePrintingOrder', () => ({ usePrintingOrder: vi.fn() }));
 vi.mock('renderer/hooks/usePrintingBoard', () => ({ usePrintingBoard: vi.fn() }));
+vi.mock('renderer/hooks/usePrintingReceipt', () => ({ usePrintingReceipt: vi.fn() }));
 vi.mock('renderer/hooks/usePrintQueue', () => ({ usePrintQueue: () => shell.queue }));
 vi.mock('renderer/hooks/usePrinters', () => ({ usePrinters: () => shell.printers }));
 vi.mock('renderer/services/log', () => ({ log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
